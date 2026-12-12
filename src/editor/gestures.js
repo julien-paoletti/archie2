@@ -72,6 +72,9 @@ export class DragGesture {
     this.dy = 0;
     this.target = null;
     this.last = null;
+    // A layer dragged alone can be put elsewhere in its stack.
+    const one = this.originals.length === 1 ? doc.nodes.get(this.originals[0]) : null;
+    this.layer = one && ed.schema.nodeTypes[one.type]?.layer ? { rect: { x: one.x, y: one.y, w: one.w, h: one.h }, stack: ed.stackedWith(one.id) } : null;
     this.#track(this.originals);
     ed.router.setLive(true);
   }
@@ -154,7 +157,10 @@ export class DragGesture {
       !ed.doc.edgesOf(this.ids[0]).length;
     ed.overlay.insertEdge = inline ? ed.edgeAt(w, this.all)?.id ?? null : null;
     this.dropPoint = w;
-    const target = ed.containerAt(w, this.all);
+    // Layers stack rather than nest: one dropped on another stays beside it.
+    const isLayer = (n) => !!ed.schema.nodeTypes[n?.type]?.layer;
+    let target = ed.containerAt(w, this.all);
+    if (this.ids.some((id) => isLayer(ed.doc.nodes.get(id)))) while (isLayer(target)) target = ed.doc.nodes.get(target.parent) ?? null;
     this.target = target?.id ?? null;
     const sameParent = this.parents.size === 1 && this.parents.has(this.target);
     ed.overlay.dropTarget = target && !sameParent ? target.id : null;
@@ -171,6 +177,7 @@ export class DragGesture {
         if (n && !ed.isOverlay(id) && !ed.isContext(id) && id !== ed.viewRoot && (n.parent ?? null) !== this.target) ed.doc.update(id, { parent: this.target, z: ed.doc.nextZ() });
       }
       if (intoCard) ed.adoptIntoHost(this.target, this.ids);
+      if (this.layer && !this.copy) ed.reorderLayer(this.ids[0], this.layer.rect, this.layer.stack);
       if (ed.overlay.insertEdge) ed.insertIntoEdge(this.ids[0], ed.overlay.insertEdge, this.dropPoint);
       ed.fitContainers(this.ids);
     }, { merge: this.key });
@@ -214,10 +221,19 @@ export class ResizeGesture {
     const container = ed.doc.isContainer(n) && !ed.showsAsCard(n.id);
     this.min = container ? { w: 160, h: 100 } : { w: 60, h: 36 };
     const kids = ed.doc.children(this.id);
-    const { containerPadding: pad, containerHeader: head } = ed.settings;
+    const ins = ed.insets(n);
     const b = kids.length ? boundsOf(kids) : null;
-    this.inner = b && { x: b.x - pad, y: b.y - head, r: b.x + b.w + pad, b: b.y + b.h + pad };
-    const exclude = new Set([this.id, ...ed.doc.descendants(this.id)]);
+    this.inner = b && { x: b.x - ins.left, y: b.y - ins.top, r: b.x + b.w + ins.right, b: b.y + b.h + ins.bottom };
+    // Layers stacked with this one follow its sides, so it stays wide enough for their contents.
+    this.stack = ed.stackedWith(this.id);
+    const span = ed.contentSpan(this.stack.map((f) => f.id));
+    if (span) {
+      this.inner = {
+        x: Math.min(this.inner?.x ?? Infinity, span.x), r: Math.max(this.inner?.r ?? -Infinity, span.r),
+        y: this.inner?.y ?? Infinity, b: this.inner?.b ?? -Infinity,
+      };
+    }
+    const exclude = new Set([this.id, ...this.stack.map((f) => f.id)].flatMap((id) => [id, ...ed.doc.descendants(id)]));
     this.others = snapCandidates(ed, exclude);
     ed.router.setLive(true);
   }
@@ -251,7 +267,11 @@ export class ResizeGesture {
     if (edges.right) rr = Math.max(rr, start.x + this.min.w, this.inner?.r ?? -Infinity);
     if (edges.top) t = Math.min(t, B - this.min.h, this.inner?.y ?? Infinity);
     if (edges.bottom) b = Math.max(b, start.y + this.min.h, this.inner?.b ?? -Infinity);
-    ed.doc.transact('Resize', () => ed.doc.update(this.id, { x: l, y: t, w: rr - l, h: b - t }), { merge: this.key });
+    const next = { x: l, y: t, w: rr - l, h: b - t };
+    ed.doc.transact('Resize', () => {
+      ed.doc.update(this.id, next);
+      ed.restack(start, next, this.stack);
+    }, { merge: this.key });
     ed.invalidate();
   }
 

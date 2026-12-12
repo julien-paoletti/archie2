@@ -18,7 +18,7 @@ import { comboOf, createCommands } from './commands.js';
 import { DependencyFocus } from './focus.js';
 import { Flows } from './flows.js';
 import { Views } from './views.js';
-import { busMembers, isOverlay, resolveType, showsAsCard } from '../engine/schema.js';
+import { LAYER_GAP, busMembers, containerInsets, isOverlay, layerStack, resolveType, showsAsCard } from '../engine/schema.js';
 
 const DRAG_THRESHOLD = 4;
 // Pressing a link's body and dragging reshapes it, so a click that wobbles a few pixels
@@ -308,9 +308,22 @@ export class Editor extends Emitter {
     return { x: p.x + k.x * off, y: p.y + k.y * off };
   }
 
-  /** Where a container's collapse/expand toggle sits. */
+  /** Where a container's collapse/expand toggle sits (at the top of the spine, for a layer). */
   togglePosition(n) {
-    return n.collapsed ? { x: n.x + n.w - 24, y: n.y + n.h / 2 } : { x: n.x + n.w - 24, y: n.y + 24 };
+    if (n.collapsed) return { x: n.x + n.w - 24, y: n.y + n.h / 2 };
+    const spine = this.schema.nodeTypes[n.type]?.spine;
+    return spine ? { x: n.x + spine / 2, y: n.y + 22 } : { x: n.x + n.w - 24, y: n.y + 24 };
+  }
+
+  /** Room a container keeps around its contents (see `containerInsets`). */
+  insets(node) {
+    return containerInsets(this.schema, node, { padding: this.settings.containerPadding, header: this.settings.containerHeader });
+  }
+
+  /** Is a world point on a container's title area (its header, or a layer's spine)? */
+  #onHeader(n, p) {
+    const spine = this.schema.nodeTypes[n.type]?.spine;
+    return spine ? p.x <= n.x + spine : p.y <= n.y + this.settings.containerHeader;
   }
 
   /**
@@ -658,7 +671,7 @@ export class Editor extends Emitter {
       const n = this.doc.nodes.get(hit.id);
       if (n.collapsed) {
         this.toggleCollapse([n.id]);
-      } else if (this.doc.isContainer(n) && !showsAsCard(this.doc, n) && w.y > n.y + this.settings.containerHeader) {
+      } else if (this.doc.isContainer(n) && !showsAsCard(this.doc, n) && !this.#onHeader(n, w)) {
         this.createNode(this.schema.defaultNodeType, w, { edit: true, parent: n.id });
       } else {
         this.editLabel(n.id);
@@ -930,8 +943,17 @@ export class Editor extends Emitter {
     const t = this.schema.nodeTypes[type];
     if (!t) return null;
     const g = this.settings.snapToGrid ? this.settings.grid : 0;
-    const rect = { x: snap(at.x - t.w / 2, g), y: snap(at.y - t.h / 2, g), w: t.w, h: t.h };
-    const parentId = parent !== undefined ? parent : this.containerAt(at)?.id ?? null;
+    let rect = { x: snap(at.x - t.w / 2, g), y: snap(at.y - t.h / 2, g), w: t.w, h: t.h };
+    let parentId = parent !== undefined ? parent : this.containerAt(at)?.id ?? null;
+    let stacked = null;
+    if (t.layer) {
+      // Layers stack rather than nest: one dropped on a layer joins it as a sibling, and a
+      // new layer goes under the stack that is already there, at the same width.
+      const under = this.doc.nodes.get(parentId);
+      if (parent === undefined && under && this.schema.nodeTypes[under.type]?.layer) parentId = under.parent ?? null;
+      stacked = this.#underStack(parentId, at, t);
+      if (stacked) rect = stacked;
+    }
     const intoCard = parentId != null && showsAsCard(this.doc, parentId);
     const onLink = t.inline ? this.edgeAt(at) : null;
     let node;
@@ -942,11 +964,81 @@ export class Editor extends Emitter {
       if (onLink) this.insertIntoEdge(node.id, onLink.id, at);
       this.fitContainers([node.id]);
     });
+    if (stacked) this.ensureVisible(rect);
     if (select) {
       this.setSelection([node.id]);
       if (edit) this.editLabel(node.id);
     }
     return node;
+  }
+
+  /** The slot under the stack of layers nearest to a point, among a parent's children, or null. */
+  #underStack(parentId, at, t) {
+    const hidden = this.doc.hidden();
+    const layers = this.doc.children(parentId).filter((n) => this.schema.nodeTypes[n.type]?.layer && !hidden.has(n.id));
+    if (!layers.length) return null;
+    const away = (n) => Math.hypot(Math.max(n.x - at.x, 0, at.x - n.x - n.w), Math.max(n.y - at.y, 0, at.y - n.y - n.h));
+    const near = layers.reduce((a, b) => (away(b) < away(a) ? b : a));
+    const stack = [near, ...this.stackedWith(near.id)];
+    return { x: near.x, y: Math.max(...stack.map((n) => n.y + n.h)) + LAYER_GAP, w: near.w, h: t.h };
+  }
+
+  /**
+   * The layers stacked flush with this one (same left edge, same width), as plain rects.
+   * They follow it when it changes size, so a stack stays one block.
+   */
+  stackedWith(id) {
+    const n = this.doc.nodes.get(id);
+    if (!n || !this.schema.nodeTypes[n.type]?.layer) return [];
+    return layerStack(this.doc, n).filter((s) => s.id !== id && Math.abs(s.x - n.x) < 1 && Math.abs(s.w - n.w) < 1)
+      .map((s) => ({ id: s.id, x: s.x, y: s.y, w: s.w, h: s.h }));
+  }
+
+  /**
+   * A layer was dragged from `start`, where it was stacked with `followers`. Dropped within
+   * that stack, it takes the place it was dropped at, and the stack closes up around it.
+   */
+  reorderLayer(id, start, followers) {
+    const n = this.doc.nodes.get(id);
+    if (!n || !followers.length || followers.some((f) => (this.doc.nodes.get(f.id)?.parent ?? null) !== (n.parent ?? null))) return;
+    const top = Math.min(start.y, ...followers.map((f) => f.y)), bottom = Math.max(start.y + start.h, ...followers.map((f) => f.y + f.h));
+    const mid = { x: n.x + n.w / 2, y: n.y + n.h / 2 };
+    if (mid.x < start.x || mid.x > start.x + start.w || mid.y < top - n.h || mid.y > bottom + n.h) return;
+    const order = [n, ...followers.map((f) => this.doc.nodes.get(f.id))].sort((a, b) => a.y + a.h / 2 - (b.y + b.h / 2));
+    let y = top;
+    for (const l of order) {
+      const h = l.h;
+      this.moveNodes([l.id], l === n ? start.x - n.x : 0, y - l.y);
+      y += h + LAYER_GAP;
+    }
+  }
+
+  /** The sideways room the contents of these containers need, insets included (null: none). */
+  contentSpan(ids) {
+    let x = Infinity, r = -Infinity;
+    for (const id of ids) {
+      const kids = this.doc.children(id);
+      if (!kids.length || this.doc.nodes.get(id).collapsed) continue;
+      const b = boundsOf(kids), ins = this.insets(this.doc.nodes.get(id));
+      x = Math.min(x, b.x - ins.left);
+      r = Math.max(r, b.x + b.w + ins.right);
+    }
+    return r > x ? { x, r } : null;
+  }
+
+  /**
+   * A layer went from `old` to `next`: the layers that were stacked with it (`followers`, as
+   * they were then) take its new sides, and those above or below shift to keep their gaps.
+   */
+  restack(old, next, followers) {
+    const bottom = old.y + old.h;
+    for (const f of followers) {
+      const cur = this.doc.nodes.get(f.id);
+      if (!cur) continue;
+      const y = f.y + (f.y >= bottom - 1 ? next.y + next.h - bottom : f.y + f.h <= old.y + 1 ? next.y - old.y : 0);
+      this.moveNodes([f.id], 0, y - cur.y);
+      if (cur.x !== next.x || cur.w !== next.w) this.doc.update(f.id, { x: next.x, w: next.w });
+    }
   }
 
   /** The link drawn under a world point (as displayed), ignoring links touching `exclude`. */
@@ -1077,7 +1169,6 @@ export class Editor extends Emitter {
 
   /** Grow ancestor containers so they enclose their children (never shrinks). */
   fitContainers(ids) {
-    const { containerPadding: pad, containerHeader: head } = this.settings;
     const seen = new Set();
     for (const id of ids) {
       let p = this.doc.nodes.get(id)?.parent;
@@ -1087,9 +1178,13 @@ export class Editor extends Emitter {
         if (!c) break;
         const kids = this.doc.children(p);
         if (kids.length && !c.collapsed) {
-          const b = boundsOf(kids);
-          const r = union(c, { x: b.x - pad, y: b.y - head, w: b.w + pad * 2, h: b.h + head + pad });
-          if (!rectEquals(r, c)) this.doc.update(p, { x: r.x, y: r.y, w: r.w, h: r.h });
+          const b = boundsOf(kids), ins = this.insets(c);
+          const r = union(c, { x: b.x - ins.left, y: b.y - ins.top, w: b.w + ins.left + ins.right, h: b.h + ins.top + ins.bottom });
+          if (!rectEquals(r, c)) {
+            const old = { x: c.x, y: c.y, w: c.w, h: c.h }, followers = this.stackedWith(p);
+            this.doc.update(p, { x: r.x, y: r.y, w: r.w, h: r.h });
+            this.restack(old, r, followers);
+          }
         }
         p = c.parent;
       }
@@ -1122,6 +1217,7 @@ export class Editor extends Emitter {
     const boxes = ids.map((id) => this.doc.nodes.get(id)).filter((n) => n && this.doc.isContainer(n) && !showsAsCard(this.doc, n));
     if (!boxes.length) return;
     const expanding = [];
+    const layer = (n) => !!this.schema.nodeTypes[n.type]?.layer;
     const label = boxes.every((n) => (collapse ?? !n.collapsed)) ? 'Collapse' : 'Expand';
     this.doc.transact(label, () => {
       for (const n of boxes) {
@@ -1129,10 +1225,11 @@ export class Editor extends Emitter {
         if (target === !!n.collapsed) continue;
         const old = { x: n.x, y: n.y, w: n.w, h: n.h };
         if (target) {
-          this.doc.update(n.id, { collapsed: true, expanded: { w: n.w, h: n.h }, w: Math.round(Math.min(Math.max(n.w, 200), 260)), h: 76 });
+          // A layer stays a band: it keeps its width, in step with its stack.
+          this.doc.update(n.id, { collapsed: true, expanded: { w: n.w, h: n.h }, w: layer(n) ? n.w : Math.round(Math.min(Math.max(n.w, 200), 260)), h: 76 });
         } else {
           const ex = n.expanded ?? this.schema.nodeTypes[n.type];
-          this.doc.update(n.id, { collapsed: false, expanded: null, w: ex.w, h: ex.h });
+          this.doc.update(n.id, { collapsed: false, expanded: null, w: layer(n) ? n.w : ex.w, h: ex.h });
           expanding.push(n.id);
         }
         this.#accordion(n, old);
@@ -1189,11 +1286,18 @@ export class Editor extends Emitter {
     const buses = ids.filter((id) => this.#isBus(id));
     const outlines = ids.filter((id) => isOverlay(this.doc, id));
     if (!targets.length && !buses.length && !outlines.length) return;
-    const { containerPadding: pad, containerHeader: head } = this.settings;
     this.doc.transact('Fit to content', () => {
       for (const id of targets) {
+        const n = this.doc.nodes.get(id), ins = this.insets(n);
         const b = boundsOf(this.doc.children(id));
-        this.doc.update(id, { x: b.x - pad, y: b.y - head, w: Math.max(b.w + pad * 2, 160), h: b.h + head + pad });
+        let r = { x: b.x - ins.left, y: b.y - ins.top, w: Math.max(b.w + ins.left + ins.right, 160), h: b.h + ins.top + ins.bottom };
+        // A stacked layer fits its height; the stack's width fits the widest contents in it.
+        const followers = this.stackedWith(id);
+        const span = followers.length ? this.contentSpan([id, ...followers.map((f) => f.id)]) : null;
+        if (span) r = { ...r, x: span.x, w: Math.max(span.r - span.x, 160) };
+        const old = { x: n.x, y: n.y, w: n.w, h: n.h };
+        this.doc.update(id, r);
+        this.restack(old, r, followers);
       }
       // A bus stretches along its axis to span its members, so every drop is straight.
       for (const id of buses) {
@@ -1312,7 +1416,7 @@ export class Editor extends Emitter {
     if (this.readOnly) return undefined;
     const ids = this.topLevel(this.selectedNodeIds());
     if (!ids.length) return;
-    const { containerPadding: pad, containerHeader: head } = this.settings;
+    const ins = this.insets({ type });
     const parents = new Set(ids.map((id) => this.doc.nodes.get(id).parent ?? null));
     const parent = parents.size === 1 ? [...parents][0] : null;
     const b = this.doc.bounds(ids);
@@ -1320,7 +1424,7 @@ export class Editor extends Emitter {
     this.doc.transact('Group', () => {
       box = this.doc.addNode({
         type, parent, data, label: resolveType(this.schema, { type, data }).label,
-        x: b.x - pad, y: b.y - head, w: b.w + pad * 2, h: b.h + head + pad,
+        x: b.x - ins.left, y: b.y - ins.top, w: b.w + ins.left + ins.right, h: b.h + ins.top + ins.bottom,
       });
       for (const id of ids) this.doc.update(id, { parent: box.id });
       this.fitContainers([box.id]);
@@ -1652,13 +1756,22 @@ export class Editor extends Emitter {
     const opts = history ? { animate } : { animate, history: false };
     const outlines = [...this.doc.nodes.values()].filter((n) => isOverlay(this.doc, n))
       .map((o) => ({ id: o.id, inside: this.surrounded(o.id).map((n) => n.id) })).filter((o) => o.inside.length);
+    // Laying out the contents of one layer: its stack keeps its width, and makes room.
+    const scoped = scope != null && rects.get(scope);
+    const followers = scoped ? this.stackedWith(scope) : [];
+    if (followers.length) scoped.w = Math.max(scoped.w, (this.contentSpan(followers.map((f) => f.id))?.r ?? 0) - scoped.x);
+    const before = scoped && { ...this.doc.bounds([scope]) };
     this.doc.transact('Auto layout', () => {
       for (const [id, r] of rects) {
         const n = this.doc.nodes.get(id);
-        const x = Math.round(r.x), y = Math.round(r.y);
-        if (n.collapsed) this.doc.moveBy([id], x - n.x, y - n.y);
-        else this.doc.update(id, { x, y, w: Math.round(r.w), h: Math.round(r.h) });
+        const x = Math.round(r.x), y = Math.round(r.y), w = Math.round(r.w);
+        if (n.collapsed) {
+          this.doc.moveBy([id], x - n.x, y - n.y);
+          // A collapsed layer still takes the width of its stack.
+          if (this.schema.nodeTypes[n.type]?.layer && w !== n.w) this.doc.update(id, { w });
+        } else this.doc.update(id, { x, y, w, h: Math.round(r.h) });
       }
+      if (followers.length) this.restack(before, this.doc.nodes.get(scope), followers);
       // The layout owns the geometry now: drop hand-made routes between laid-out nodes.
       for (const e of this.doc.edges.values()) {
         if (!e.style?.points) continue;

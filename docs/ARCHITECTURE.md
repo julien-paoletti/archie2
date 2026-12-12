@@ -29,9 +29,9 @@ The engine and the editor never touch the DOM. They run in Node, which is why `n
 | `router.js` | `EdgeRouter`: route cache with precise invalidation and a per-frame time budget. |
 | `layout.js` | Container-aware layered (Sugiyama-style) auto layout. Gaps between ranks widen to fit link labels. |
 | `analysis.js` | Graph queries over links: transitive `dependencies` (up and down) and `pathsBetween` two nodes. |
-| `checks.js` | `checkDiagram`: review rules (boundary crossings without protocol, orphans, duplicates, default names…). |
+| `checks.js` | `checkDiagram`: review rules (boundary crossings without protocol, links going up or skipping a layer, orphans, duplicates, default names…). |
 | `legend.js` | What a legend lists (kinds in use) and how tall it is, without measuring text. |
-| `schema.js` | Type resolution, boundary and bus helpers, and `sanitizeDiagram` for anything loaded from outside. |
+| `schema.js` | Type resolution, boundary, layer and bus helpers, container insets, and `sanitizeDiagram` for anything loaded from outside. |
 
 ### Data model
 
@@ -175,7 +175,7 @@ Unconnected siblings stack like a rank. Directions are `LR` and `TB`. On a 2,000
 - **Overlays:** flow step badges and the current step's callout, quarter/third marks while sliding a link end, legends (content from `engine/legend.js`, cached per document version), status badges.
 - **Export:** `exportPNG()` and `exportSVG()` reuse the same scene drawing, without selection or hover decorations.
   - With a selection, every export covers just that: `editor.exportScope()` gives the selected elements with their contents, selected links with their ends, and the links among them. The renderer draws only those (`only`), and text formats read `editor.exportDocument()`, a scratch copy holding them. With nothing selected, exports cover everything shown.
-  - SVG goes through `SVGContext` (`svg-context.js`), a recording, Canvas2D-compatible context that emits paths, text and drop-shadow filters.
+  - SVG goes through `SVGContext` (`svg-context.js`), a recording, Canvas2D-compatible context that emits paths, text (turned text included) and drop-shadow filters.
   - So the vector output matches the screen, and there is no second drawing implementation to keep in sync.
 
 ## Domain schema (`src/domain/architecture.js`)
@@ -201,7 +201,17 @@ The `boundary` type uses this for trust boundaries and network zones:
 - The inspector lists the boundaries a link crosses and the links crossing a boundary.
 - "Wrap in …" commands are generated per variant: <kbd>B</kbd> wraps in the first variant and <kbd>Shift+B</kbd> in the second.
 
-Shapes: `card` (default), `cylinder`, `note`, `actor`, `document` (a wave along the bottom, swinging around the box's bottom edge so links meet it) and `boundary`.
+The `layer` type (`layer: true`, `shape: 'layer'`) is a container drawn as a band, for layered architectures:
+
+- **Spine:** `spine` is the width of a strip down its left edge that carries its name, turned a quarter. It replaces the header, so `containerInsets(schema, node, settings)` gives the room each container keeps around its contents; fitting, grouping, resizing and layout all go through it.
+- **Stacks:** `layerStack(doc, layer)` is the sibling layers overlapping it sideways, top to bottom. The order is where the layers sit: nothing is stored.
+- **Staying aligned:** `editor.stackedWith(id)` gives the layers flush with one (same left edge and width). `editor.restack(old, next, followers)` makes them take its new sides and shift to keep their gaps. Resizing, growing around contents, fit to content and collapsing all use it, and a layer never gets narrower than the contents of its stack (`contentSpan`). A collapsed layer keeps its width.
+- **Creating and dragging:** a new layer goes under the nearest stack (`LAYER_GAP` apart), never inside another layer. A layer dragged within its stack takes the place it is dropped at (`reorderLayer`).
+- **Layout:** layers stack in their current order, all as wide as the widest. Their contents are arranged in rows. Siblings that only feed the stack (users, clients) go above it, the rest beside it.
+- **Routing:** an expanded layer is not an obstacle; what it holds is, and so is its spine.
+- **Checks:** `layerOf(doc, id)` is the layer around an element. A link whose ends are in two layers of one stack is flagged when it goes up (a warning, unless its type `carries` data or events, like Data flow and Async) or jumps over a layer (a suggestion).
+
+Shapes: `card` (default), `cylinder`, `note`, `actor`, `document` (a wave along the bottom, swinging around the box's bottom edge so links meet it), `boundary` and `layer`.
 
 Two more schema flags:
 

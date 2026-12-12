@@ -33,7 +33,7 @@ export function toPlantUML(doc, { title = '', direction = 'LR' } = {}) {
       return;
     }
     if (isGroup(doc, n)) {
-      const kw = t.boundary ? 'rectangle' : t.host ? 'node' : 'package';
+      const kw = t.boundary || t.layer ? 'rectangle' : t.host ? 'node' : 'package';
       lines.push(`${pad}${kw} ${q(name)} as ${id} <<${d.kind}>>${t.boundary ? ' #line.dashed' : ''} {`);
       for (const k of kids(doc, n.id)) node(k, pad + '  ');
       lines.push(`${pad}}`);

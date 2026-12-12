@@ -48,6 +48,39 @@ export const templates = [
     },
   },
   {
+    id: 'layered',
+    title: 'Layered application',
+    description: 'Presentation, business and persistence layers: each one only uses the layer below it.',
+    icon: 'layer',
+    build() {
+      const { nodes, edges, n, e } = model();
+      n('user', 'actor', 'User');
+      n('presentation', 'layer', 'Presentation');
+      n('web', 'application', 'Web app', 'presentation', 'React');
+      n('admin', 'application', 'Admin console', 'presentation', 'React');
+      n('business', 'layer', 'Business');
+      n('orders', 'service', 'Orders', 'business', 'Java');
+      n('catalog', 'service', 'Catalog', 'business', 'Java');
+      n('billing', 'service', 'Billing', 'business', 'Java');
+      n('persistence', 'layer', 'Persistence');
+      n('repo', 'component', 'Repositories', 'persistence', 'JPA');
+      n('db', 'database', 'Database', 'persistence', 'PostgreSQL');
+      n('search', 'database', 'Search index', 'persistence', 'OpenSearch');
+      e('user', 'web', 'uses', 'shops', 'HTTPS');
+      e('user', 'admin', 'uses', 'manages', 'HTTPS');
+      e('web', 'orders', 'uses', '', 'REST/JSON');
+      e('web', 'catalog', 'uses', '', 'REST/JSON');
+      e('admin', 'catalog', 'uses', '', 'REST/JSON');
+      e('admin', 'billing', 'uses', '', 'REST/JSON');
+      e('orders', 'billing', 'uses', 'invoices', 'In-process');
+      e('orders', 'repo', 'uses', '', 'In-process');
+      e('billing', 'repo', 'uses', '', 'In-process');
+      e('catalog', 'search', 'dataflow', 'queries', 'HTTPS');
+      e('repo', 'db', 'dataflow', '', 'SQL');
+      return { nodes, edges };
+    },
+  },
+  {
     id: 'event-driven',
     title: 'Event-driven system',
     description: 'Services publish domain events to a broker; consumers react, with a dead-letter topic and stream processing.',

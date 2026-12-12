@@ -81,6 +81,10 @@ export class SVGContext {
     m[4] += m[0] * x + m[2] * y;
     m[5] += m[1] * x + m[3] * y;
   }
+  rotate(a) {
+    const m = this.#m, c = Math.cos(a), s = Math.sin(a);
+    [m[0], m[1], m[2], m[3]] = [m[0] * c + m[2] * s, m[1] * c + m[3] * s, m[2] * c - m[0] * s, m[3] * c - m[1] * s];
+  }
   scale(sx, sy) {
     const m = this.#m;
     m[0] *= sx; m[1] *= sx; m[2] *= sy; m[3] *= sy;
@@ -274,7 +278,10 @@ export class SVGContext {
     const anchor = { center: 'middle', right: 'end', end: 'end' }[this.textAlign] ?? 'start';
     const baseline = this.textBaseline === 'middle' ? ' dominant-baseline="central"' : '';
     const p = this.#tp(x, y);
-    this.#out.push(`<text x="${num(p.x)}" y="${num(p.y)}" font-family="${esc(family)}" font-size="${num(size)}" font-weight="${weight}" fill="${esc(color)}" fill-opacity="${num(a * this.globalAlpha)}" text-anchor="${anchor}"${baseline}>${esc(text)}</text>`);
+    // Paths are emitted already transformed; text carries its own rotation.
+    const deg = Math.atan2(this.#m[1], this.#m[0]) * 180 / Math.PI;
+    const turn = Math.abs(deg) > 0.01 ? ` transform="rotate(${num(deg)} ${num(p.x)} ${num(p.y)})"` : '';
+    this.#out.push(`<text x="${num(p.x)}" y="${num(p.y)}"${turn} font-family="${esc(family)}" font-size="${num(size)}" font-weight="${weight}" fill="${esc(color)}" fill-opacity="${num(a * this.globalAlpha)}" text-anchor="${anchor}"${baseline}>${esc(text)}</text>`);
   }
 
   toSVG(width, height, background) {

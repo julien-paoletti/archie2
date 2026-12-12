@@ -116,14 +116,21 @@ export class EdgeRouter {
     const doc = this.doc;
     const hidden = doc.hidden();
     const ignore = new Set([sid, tid, ...doc.ancestors(sid), ...doc.ancestors(tid)]);
-    const ids = doc.index.query(inflate(union(s, t), 160))
-      .filter((id) => {
-        const n = doc.nodes.get(id);
-        return !ignore.has(id) && !hidden.has(id) && !n.data?.borderOnly && !doc.schema.nodeTypes?.[n.type]?.annotation;
-      });
-    const candidates = new Set(ids);
+    const near = doc.index.query(inflate(union(s, t), 160)).filter((id) => !hidden.has(id));
+    const ids = near.filter((id) => {
+      const n = doc.nodes.get(id);
+      return !ignore.has(id) && !n.data?.borderOnly && !doc.schema.nodeTypes?.[n.type]?.annotation;
+    });
+    // A layer is a band across the diagram: links run through it (around what it holds)
+    // rather than all the way around it. Only its spine, which carries its name, is kept clear.
+    const band = (n) => !!doc.schema.nodeTypes?.[n.type]?.layer && !n.collapsed;
+    const candidates = new Set(ids.filter((id) => !band(doc.nodes.get(id))));
     let out = [];
-    for (const id of ids) {
+    for (const id of near) {
+      const n = doc.nodes.get(id);
+      if (band(n) && id !== sid && id !== tid) out.push({ x: n.x, y: n.y, w: doc.schema.nodeTypes[n.type].spine ?? 0, h: n.h });
+    }
+    for (const id of candidates) {
       if (doc.isAncestor(sid, id) || doc.isAncestor(tid, id)) continue;
       // Nodes inside an obstacle container are already covered by it.
       if (doc.ancestors(id).some((a) => candidates.has(a))) continue;

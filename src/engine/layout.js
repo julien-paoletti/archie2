@@ -11,6 +11,7 @@
  * → cross-axis placement by weighted isotonic regression (pool-adjacent-violators), which
  * pulls nodes towards their neighbours while keeping order and spacing exact.
  */
+import { LAYER_GAP, containerInsets } from './schema.js';
 
 /** Space kept on each side of a link label between two ranks. */
 const LABEL_MARGIN = 18;
@@ -32,17 +33,22 @@ export function layoutHierarchy(doc, options = {}) {
   const edges = [...doc.edges.values()];
   const result = new Map();
 
+  const typeOf = (n) => doc.schema.nodeTypes?.[n?.type] ?? {};
+  const insets = (n) => containerInsets(doc.schema, n, o);
+
   const layoutLevel = (parentId) => {
+    // A layer is a horizontal band: its contents line up in rows, whatever the direction.
+    const lo = typeOf(doc.getNode(parentId)).layer ? { ...o, direction: 'TB' } : o;
     // Border-only outlines and annotations (free text) are not laid out: they stay where placed.
-    const kids = doc.children(parentId).filter((n) => !n.data?.borderOnly && !doc.schema.nodeTypes?.[n.type]?.annotation);
+    const kids = doc.children(parentId).filter((n) => !n.data?.borderOnly && !typeOf(n).annotation);
     const items = kids.map((n) => {
       if (doc.isContainer(n) && doc.hasChildren(n.id) && !n.collapsed) {
-        const sub = layoutLevel(n.id);
+        const sub = layoutLevel(n.id), ins = insets(n);
         return {
           id: n.id,
-          w: Math.max(sub.w + 2 * o.padding, o.minContainerWidth),
-          h: sub.h + o.header + o.padding,
-          sub,
+          w: Math.max(sub.w + ins.left + ins.right, o.minContainerWidth),
+          h: sub.h + ins.top + ins.bottom,
+          sub, ins,
         };
       }
       return { id: n.id, w: n.w, h: n.h };
@@ -62,7 +68,7 @@ export function layoutHierarchy(doc, options = {}) {
     for (const e of edges) {
       const s = lift(e.source), t = lift(e.target);
       if (s < 0 || t < 0 || s === t) continue;
-      const room = labelRoom(e, o.direction !== 'TB');
+      const room = labelRoom(e, lo.direction !== 'TB');
       const link = seen.get(s + ':' + t);
       if (link) link[2] = Math.max(link[2], room);
       else {
@@ -71,15 +77,49 @@ export function layoutHierarchy(doc, options = {}) {
         links.push(l);
       }
     }
-    const arranged = arrange(items, links, o);
-    return { items, pos: arranged.pos, w: arranged.w, h: arranged.h };
+    const bands = kids.map((_, i) => i).filter((i) => typeOf(kids[i]).layer);
+    if (!bands.length) return { items, ...arrange(items, links, lo) };
+
+    // Layers stack top to bottom in the order they are in, all as wide as the widest. What
+    // feeds the stack from outside (users, clients) sits above it; everything else beside it.
+    bands.sort((a, b) => kids[a].y - kids[b].y || a - b);
+    const banded = new Set(bands);
+    const others = kids.map((_, i) => i).filter((i) => !banded.has(i));
+    const feeds = new Set(links.filter(([s, t]) => !banded.has(s) && banded.has(t)).map(([s]) => s));
+    for (const [s, t] of links) if (banded.has(s)) feeds.delete(t);
+    const part = (list, dir) => {
+      const at = new Map(list.map((i, k) => [i, k]));
+      const inner = links.filter(([s, t]) => at.has(s) && at.has(t)).map(([s, t, room]) => [at.get(s), at.get(t), room]);
+      return { list, ...arrange(list.map((i) => items[i]), inner, { ...lo, direction: dir }) };
+    };
+    const above = part(others.filter((i) => feeds.has(i)), 'TB');
+    const beside = part(others.filter((i) => !feeds.has(i)), lo.direction);
+    const width = Math.max(...bands.map((i) => items[i].w), above.w);
+    const pos = new Array(items.length);
+    above.list.forEach((i, k) => (pos[i] = { x: above.pos[k].x + (width - above.w) / 2, y: above.pos[k].y }));
+    const top = above.list.length ? above.h + o.rankGap : 0;
+    let y = top;
+    for (const i of bands) {
+      items[i].w = width;
+      pos[i] = { x: 0, y };
+      y += items[i].h + LAYER_GAP;
+    }
+    beside.list.forEach((i, k) => (pos[i] = { x: width + o.componentGap + beside.pos[k].x, y: top + beside.pos[k].y }));
+    return {
+      items, pos,
+      w: width + (beside.list.length ? o.componentGap + beside.w : 0),
+      h: Math.max(y - LAYER_GAP, top + beside.h),
+    };
   };
+
+  /** Where a container's laid-out contents go: centred in the room its insets leave. */
+  const inside = (r, ins, sub) => [r.x + ins.left + (r.w - ins.left - ins.right - sub.w) / 2, r.y + ins.top];
 
   const place = (level, ox, oy) => {
     level.items.forEach((it, i) => {
       const r = { x: ox + level.pos[i].x, y: oy + level.pos[i].y, w: it.w, h: it.h };
       result.set(it.id, r);
-      if (it.sub) place(it.sub, r.x + (r.w - it.sub.w) / 2, r.y + o.header);
+      if (it.sub) place(it.sub, ...inside(r, it.ins, it.sub));
     });
   };
 
@@ -88,9 +128,10 @@ export function layoutHierarchy(doc, options = {}) {
     if (!c) return result;
     const level = layoutLevel(o.scope);
     if (!level.items.length) return result;
-    const w = Math.max(level.w + 2 * o.padding, o.minContainerWidth);
-    result.set(o.scope, { x: c.x, y: c.y, w, h: level.h + o.header + o.padding });
-    place(level, c.x + (w - level.w) / 2, c.y + o.header);
+    const ins = insets(c);
+    const r = { x: c.x, y: c.y, w: Math.max(level.w + ins.left + ins.right, o.minContainerWidth), h: level.h + ins.top + ins.bottom };
+    result.set(o.scope, r);
+    place(level, ...inside(r, ins, level));
   } else {
     const level = layoutLevel(null);
     const b = doc.bounds(doc.children(null).map((n) => n.id)) ?? { x: 0, y: 0 };

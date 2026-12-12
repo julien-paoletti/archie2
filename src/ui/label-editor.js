@@ -2,6 +2,7 @@ import { resolveType, showsAsCard } from '../engine/schema.js';
 import { labelPoint } from '../engine/routing.js';
 import { h } from './dom.js';
 import { TEXT_PAD, TEXT_SIZES } from '../render/text.js';
+import { SPINE_TOP, SPINE_END } from '../render/canvas-renderer.js';
 
 /**
  * In-place label editing: a transparent textarea laid exactly over the label area,
@@ -31,6 +32,11 @@ export function createLabelEditor(editor, stage) {
       return { rect: r, align: r.align, size: r.size, weight: 500, vcenter: true };
     }
     if (o.collapsed) return { rect: { x: o.x + 57, y: o.y + 18, w: o.w - 100, h: 22 }, align: 'left', size: 13.5, weight: 600, vcenter: true };
+    // A layer's name runs up its spine: the editor is turned to lie along it.
+    if (type.spine) {
+      const w = o.h - SPINE_TOP - SPINE_END;
+      return { rect: { x: o.x + type.spine / 2 - w / 2, y: o.y + (SPINE_TOP + o.h - SPINE_END) / 2 - 11, w, h: 22 }, align: 'center', size: 13, weight: 650, vcenter: true, turned: true };
+    }
     if (type.shape === 'boundary') return { rect: { x: o.x + 49, y: o.y - 11, w: Math.max(120, o.w - 120), h: 22 }, align: 'left', size: 12.5, weight: 600, vcenter: true };
     if (type.container && !showsAsCard(editor.doc, o)) return { rect: { x: o.x + 40, y: o.y + 13, w: o.w - 56, h: 24 }, align: 'left', size: 13, weight: 600, vcenter: true };
     if (type.shape === 'bus' && o.w >= o.h) return { rect: { x: o.x + Math.max(10, o.h / 2 - 4) + 26, y: o.y + o.h / 2 - 11, w: o.w - 60, h: 22 }, align: 'left', size: 13, weight: 600, vcenter: true };
@@ -63,6 +69,7 @@ export function createLabelEditor(editor, stage) {
     ta.style.color = mode.grow ? editor.doc.get(id)?.style?.color ?? '' : '';
     ta.classList.toggle('mono', !!mode.mono);
     ta.style.textAlign = mode.align;
+    ta.style.transform = mode.turned ? 'rotate(-90deg)' : '';
     ta.style.height = 'auto';
     const box = mode.rect.h * z;
     const hgt = mode.vcenter ? ta.scrollHeight : mode.grow ? Math.max(box, ta.scrollHeight) : box;

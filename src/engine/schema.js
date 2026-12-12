@@ -124,6 +124,39 @@ export function sanitizeDiagram(json, schema) {
   return { title: json.title == null ? null : str(json.title, 300), camera, view, fileDirty: !!json.fileDirty, nodes, edges, flows };
 }
 
+/** Space between stacked layers. */
+export const LAYER_GAP = 20;
+
+/**
+ * Room a container keeps around its contents. Most have a header along the top; a type with
+ * a `spine` (layers) carries its title down the left edge instead.
+ */
+export function containerInsets(schema, node, { padding = 28, header = 52 } = {}) {
+  const spine = schema.nodeTypes?.[node?.type]?.spine;
+  return spine
+    ? { left: spine + padding, top: padding, right: padding, bottom: padding }
+    : { left: padding, top: header, right: padding, bottom: padding };
+}
+
+/** The layer an element belongs to: itself, or the nearest layer around it. */
+export function layerOf(doc, id) {
+  for (const a of [id, ...doc.ancestors(id)]) {
+    const n = doc.nodes.get(a);
+    if (n && doc.schema.nodeTypes?.[n.type]?.layer) return n;
+  }
+  return null;
+}
+
+/**
+ * The stack a layer is part of, itself included, top to bottom: the sibling layers that
+ * overlap it sideways. Their order is simply where they sit, so there is nothing to set.
+ */
+export function layerStack(doc, layer) {
+  return doc.children(layer.parent ?? null)
+    .filter((n) => doc.schema.nodeTypes?.[n.type]?.layer && n.x < layer.x + layer.w && n.x + n.w > layer.x)
+    .sort((a, b) => a.y - b.y || a.x - b.x);
+}
+
 /** A boundary drawn as an outline only: it surrounds things without containing them. */
 export function isOverlay(doc, node) {
   const n = typeof node === 'string' ? doc.nodes.get(node) : node;

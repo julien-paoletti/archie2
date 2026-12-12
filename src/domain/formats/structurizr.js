@@ -61,7 +61,7 @@ export function toStructurizr(doc, { title = 'Architecture', direction = 'LR' } 
       const t = doc.schema.nodeTypes?.[n.type] ?? {};
       if (n.type === 'note') continue;
       if (n.type === 'actor') element('person', n, pad, false);
-      else if (isGroup(doc, n) && (t.boundary || t.host)) group(n, pad, inGroup, (p) => top(n.id, p, true));
+      else if (isGroup(doc, n) && (t.boundary || t.host || t.layer)) group(n, pad, inGroup, (p) => top(n.id, p, true));
       else if (isGroup(doc, n)) {
         const d = describe(doc, n);
         lines.push(`${pad}${ids.get(n.id)} = softwareSystem ${s(d.name)} ${s(d.description)} {`);

@@ -9,6 +9,8 @@ import { withAlpha } from './theme.js';
 const FONT = '"Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
 const MONO = 'ui-monospace, "SF Mono", "Cascadia Code", Consolas, Menlo, monospace';
 const GEOM = ['x', 'y', 'w', 'h'];
+/** A layer's spine: room kept at its top (icon, collapse button) and at its end; the name runs between. */
+export const SPINE_TOP = 34, SPINE_END = 8;
 /** How far the dependency focus or a playing flow fades what it leaves out, and context of a view. */
 const FADE = 0.82, CONTEXT = 0.55;
 const easeOut = (t) => 1 - Math.pow(1 - t, 3);
@@ -471,8 +473,9 @@ export class CanvasRenderer {
     const ap = this.#appearT(n.id);
     ctx.save();
     ctx.globalAlpha = easeOut(ap) * this.#fade(n.id, 'node');
-    if (type.shape === 'boundary') {
-      this.#drawBoundary(ctx, n, r, type, color, hs, ss, ds);
+    if (type.shape === 'boundary' || type.shape === 'layer') {
+      if (type.shape === 'layer') this.#drawLayer(ctx, n, r, type, color, hs, ss, ds);
+      else this.#drawBoundary(ctx, n, r, type, color, hs, ss, ds);
       ctx.restore();
       return;
     }
@@ -546,6 +549,90 @@ export class CanvasRenderer {
     this.#statusBadge(ctx, n, r, 64);
     this.#selectionRing(ctx, r, radius, ss);
     ctx.restore();
+  }
+
+  /**
+   * Layer: a band with its name running up a spine on its left edge, so that a stack of
+   * them reads as a layered architecture at a glance.
+   */
+  #drawLayer(ctx, n, r, type, color, hs, ss, ds) {
+    const { ed, theme: th, z, lod } = this;
+    const radius = 10, spine = Math.min(type.spine ?? 40, r.w / 2);
+    ctx.beginPath();
+    ctx.roundRect(r.x, r.y, r.w, r.h, radius);
+    ctx.fillStyle = withAlpha(color, th.dark ? 0.1 : 0.06);
+    ctx.fill();
+    if (ds > 0) {
+      ctx.fillStyle = withAlpha(th.accent, 0.08 * ds);
+      ctx.fill();
+    }
+    const k = Math.min(radius, r.h / 2);
+    ctx.beginPath();
+    ctx.moveTo(r.x + spine, r.y);
+    ctx.lineTo(r.x + k, r.y);
+    ctx.arcTo(r.x, r.y, r.x, r.y + k, k);
+    ctx.lineTo(r.x, r.y + r.h - k);
+    ctx.arcTo(r.x, r.y + r.h, r.x + k, r.y + r.h, k);
+    ctx.lineTo(r.x + spine, r.y + r.h);
+    ctx.closePath();
+    ctx.fillStyle = withAlpha(color, (th.dark ? 0.24 : 0.15) + 0.05 * hs);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.roundRect(r.x, r.y, r.w, r.h, radius);
+    ctx.lineWidth = this.#border(n, 1.25);
+    ctx.strokeStyle = withAlpha(color, 0.42 + 0.3 * hs);
+    ctx.stroke();
+    if (ds > 0) {
+      ctx.lineWidth = 2 / z;
+      ctx.strokeStyle = withAlpha(th.accent, 0.9 * ds);
+      ctx.stroke();
+    }
+
+    const editing = ed.editingId === n.id ? ed.editingField : null;
+    this.#captions.delete(n.id);
+    this.#headers.delete(n.id);
+    // The name scales up when zoomed out, as far as the spine allows.
+    const size = lod === 2 ? 13 : Math.min(13 * Math.min(0.6 / z, 2), spine - 14);
+    // The top of the spine holds the icon, which gives way to the collapse button on hover.
+    const room = r.h - SPINE_TOP - SPINE_END;
+    if (room > 24) {
+      ctx.save();
+      ctx.translate(r.x + spine / 2, r.y + (SPINE_TOP + r.h - SPINE_END) / 2);
+      ctx.rotate(-Math.PI / 2);
+      ctx.font = `650 ${size}px ${FONT}`;
+      const label = this.#ellipsize(ctx, n.label || type.label, room);
+      const used = this.#measureText(ctx, label);
+      let caption = '';
+      if (lod === 2 && captionOf(n) && room - used > 60) {
+        ctx.font = `500 10.5px ${FONT}`;
+        caption = this.#ellipsize(ctx, captionOf(n), room - used - 10);
+      }
+      const cw = caption ? 10 + this.#measureText(ctx, caption) : 0;
+      const x = -(used + cw) / 2;
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      if (editing !== 'label') {
+        ctx.font = `650 ${size}px ${FONT}`;
+        ctx.fillStyle = th.text;
+        ctx.fillText(label, x, 0.5);
+      }
+      if (caption) {
+        ctx.font = `500 10.5px ${FONT}`;
+        ctx.fillStyle = th.muted;
+        ctx.fillText(caption, x + used + 10, 0.5);
+      }
+      ctx.restore();
+    }
+    const vis = this.#exporting ? 0 : Math.max(hs, ss);
+    if (lod === 2 && vis < 0.99) {
+      ctx.save();
+      ctx.globalAlpha *= 1 - vis;
+      this.#icon(ctx, type.icon, r.x + spine / 2 - 8, r.y + 14, 16, color, 2);
+      ctx.restore();
+    }
+    if (lod > 0) this.#toggleButton(ctx, n, color, vis, false);
+    this.#statusBadge(ctx, n, r);
+    this.#selectionRing(ctx, r, radius, ss);
   }
 
   /** Status pill ("PLANNED", from `schema.statuses`) on the top border, near the right (`inset` clears a header button). */

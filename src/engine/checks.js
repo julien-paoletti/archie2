@@ -1,4 +1,4 @@
-import { boundariesCrossed, isOverlay, resolveType } from './schema.js';
+import { boundariesCrossed, isOverlay, layerOf, layerStack, resolveType } from './schema.js';
 
 /**
  * Diagram checks: things a reviewer would point out. Each issue is
@@ -7,9 +7,11 @@ import { boundariesCrossed, isOverlay, resolveType } from './schema.js';
  */
 export const RULES = {
   'crossing-protocol': { severity: 'warning', title: 'Boundary crossings without a protocol' },
+  'layer-upward': { severity: 'warning', title: 'Links going up a layer' },
   orphan: { severity: 'warning', title: 'Elements without links' },
   'duplicate-name': { severity: 'warning', title: 'Duplicate names' },
   'no-protocol': { severity: 'info', title: 'Links without a protocol' },
+  'layer-skip': { severity: 'info', title: 'Links skipping a layer' },
   unnamed: { severity: 'info', title: 'Elements with a default name' },
   'empty-module': { severity: 'info', title: 'Empty modules' },
 };
@@ -32,6 +34,25 @@ export function checkDiagram(doc) {
     const trust = boundariesCrossed(doc, e, overlays).filter((b) => resolveType(schema, b).markCrossings);
     if (trust.length) add('crossing-protocol', 'edge', e.id, `${what} crosses ${trust.map(name).join(', ')}`);
     else add('no-protocol', 'edge', e.id, what);
+  }
+
+  // Layering: an upper layer uses the one below it. A call going up is a dependency the
+  // wrong way round; one jumping over a layer bypasses it (fine in relaxed layering, hence
+  // only a suggestion). Data and events (`carries`) may travel up.
+  const stacks = new Map();
+  for (const e of doc.edges.values()) {
+    const et = schema.edgeTypes?.[e.type] ?? {};
+    if (et.arrow === 'none') continue;
+    const from = layerOf(doc, e.source), to = layerOf(doc, e.target);
+    if (!from || !to || from === to) continue;
+    if (!stacks.has(from.id)) stacks.set(from.id, layerStack(doc, from));
+    const stack = stacks.get(from.id);
+    const i = stack.indexOf(from), j = stack.indexOf(to);
+    if (j < 0) continue;
+    const what = `${name(doc.nodes.get(e.source))} → ${name(doc.nodes.get(e.target))}`;
+    const lower = i < j ? to : from;
+    if (!et.carries && (j < i || e.data?.bidirectional)) add('layer-upward', 'edge', e.id, `${what} goes up from ${name(lower)}`);
+    else if (Math.abs(j - i) > 1) add('layer-skip', 'edge', e.id, `${what} skips ${stack.slice(Math.min(i, j) + 1, Math.max(i, j)).map(name).join(', ')}`);
   }
 
   const seen = new Map();
