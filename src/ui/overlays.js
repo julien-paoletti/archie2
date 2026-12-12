@@ -124,6 +124,7 @@ export function createContextMenu(editor, app, { icons }) {
         cmd('edit.duplicate', 'copy'),
         cmd('edit.copyStyle', 'brush'),
         cmd('edit.pasteStyle', 'brush'),
+        cmd('file.copyPng', 'image'),
         '-',
         cmd('arrange.group', 'group'),
         ...[...editor.commands.keys()].filter((id) => id.startsWith('arrange.wrap.') || id.startsWith('arrange.outline.')).map((id) => cmd(id, 'boundary')),
@@ -150,6 +151,7 @@ export function createContextMenu(editor, app, { icons }) {
         cmd('edge.resetRoute', 'undo'),
         cmd('edit.copyStyle', 'brush'),
         cmd('edit.pasteStyle', 'brush'),
+        cmd('file.copyPng', 'image'),
         '-',
         ...(edit ? Object.entries(editor.schema.edgeTypes).map(([k, v]) => [linkKindIcon(v), v.label, () => editor.setEdgeType(ids, k)]) : []),
         '-',
@@ -169,6 +171,7 @@ export function createContextMenu(editor, app, { icons }) {
         '-',
         cmd('edit.paste', 'copy', { label: 'Paste here' }),
         cmd('edit.selectAll', 'cursor'),
+        cmd('file.copyPng', 'image'),
         cmd('arrange.layout', 'layout'),
         cmd('view.fit', 'fit'),
       ];

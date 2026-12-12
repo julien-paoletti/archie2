@@ -264,6 +264,21 @@ class App extends Emitter {
     if (only) toast('Exported the selection as PNG', { icon: 'image' });
   }
 
+  /** The diagram (or the selection) as a PNG image on the clipboard, ready to paste into a doc or a chat. */
+  async copyPNG() {
+    if (!editor.doc.nodes.size) return toast('Nothing to copy yet', { icon: 'image' });
+    try {
+      if (!navigator.clipboard?.write || !globalThis.ClipboardItem) throw new Error('this browser cannot copy images');
+      const only = editor.exportScope();
+      // Hand over the pending blob: Safari only accepts a write started within the key press or click.
+      const png = renderer.exportPNG({ scale: 2, only }).then((blob) => blob ?? Promise.reject(new Error('nothing to copy')));
+      await navigator.clipboard.write([new ClipboardItem({ 'image/png': png })]);
+      toast(`Copied ${only ? 'the selection ' : ''}as PNG`, { icon: 'copy' });
+    } catch (err) {
+      toast(`Could not copy the image: ${err.message}`, { icon: 'x', timeout: 5000, action: { label: 'Export PNG', run: () => this.exportPNG() } });
+    }
+  }
+
   exportSVG() {
     const only = editor.exportScope();
     const svg = renderer.exportSVG({ only });
@@ -419,6 +434,7 @@ const appCommands = [
   { id: 'file.saveAs', title: 'Save as…', group: 'File', keys: ['mod+shift+s'], run: () => app.saveAs() },
   // `readOnly: true`: also available while presenting or viewing a shared diagram.
   { id: 'file.png', title: 'Export PNG', group: 'File', keys: ['mod+shift+e'], readOnly: true, run: () => app.exportPNG() },
+  { id: 'file.copyPng', title: 'Copy as PNG', group: 'File', keys: ['mod+shift+c'], readOnly: true, run: () => app.copyPNG() },
   { id: 'file.svg', title: 'Export SVG', group: 'File', readOnly: true, run: () => app.exportSVG() },
   ...Object.entries(TEXT_FORMATS).map(([k, f]) => ({ id: 'file.' + k, title: `Export ${f.name}`, group: 'File', readOnly: true, run: () => app.exportText(k) })),
   { id: 'file.copyMermaid', title: 'Copy as Mermaid', group: 'File', readOnly: true, run: () => app.copyText('mermaid') },

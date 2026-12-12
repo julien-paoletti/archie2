@@ -44,7 +44,7 @@ export function createTopBar(editor, app, root, { extras = [] } = {}) {
     popover(anchor, [
       cmd('file.new', 'file'), cmd('file.template', 'template'), cmd('file.open', 'upload'),
       cmd('file.save', 'download', { label: app.fileName ? `Save to ${app.fileName}` : null }), cmd('file.saveAs', 'download'),
-      cmd('file.png', 'image'), cmd('file.svg', 'image'),
+      cmd('file.png', 'image'), cmd('file.copyPng', 'copy'), cmd('file.svg', 'image'),
       null,
       cmd('file.mermaid', 'code'), cmd('file.plantuml', 'code'), cmd('file.structurizr', 'code'), cmd('file.markdown', 'file'),
       cmd('file.copyMermaid', 'copy'), cmd('file.import', 'upload'),
