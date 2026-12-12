@@ -69,7 +69,8 @@ button { font: inherit; color: inherit; }
 .grid .minor { transition: opacity 0.15s linear; }
 
 #ui { position: fixed; inset: 0; pointer-events: none; z-index: 10; }
-#ui > * { pointer-events: auto; }
+/* :where keeps this default weightless, so a panel's own `pointer-events: none` (hidden, or a click-through strip) wins. */
+:where(#ui) > * { pointer-events: auto; }
 
 .panel {
   background: var(--panel);

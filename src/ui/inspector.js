@@ -462,7 +462,8 @@ export function createInspector(editor, app, root, { icons, palette }) {
     else refresh();
   });
   editor.on('settings', refresh);
-  const sync = () => panel.classList.toggle('hidden', !app.inspectorOpen);
+  // Hidden means out of reach too: `inert` keeps its fields away from the pointer and from Tab.
+  const sync = () => { panel.inert = !app.inspectorOpen; panel.classList.toggle('hidden', !app.inspectorOpen); };
   app.on('change', sync);
   sync();
   render();
