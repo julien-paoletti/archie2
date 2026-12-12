@@ -40,6 +40,7 @@ You can also host it from any static server. It has no build step and no runtime
 - **Editing:** full undo/redo (a whole gesture is one step), copy/paste across tabs, copy and paste style (<kbd>Ctrl/⌘ Alt C</kbd> / <kbd>V</kbd>), grouping, align and distribute, inspector, command palette (<kbd>Ctrl/⌘ K</kbd>), context menus, help sheet (<kbd>?</kbd>).
 - **Both ways:** any link can go both ways (Direction in the inspector, or the right-click menu): an arrowhead at each end, dependencies followed both ways, <-->-style arrows in Mermaid and PlantUML exports.
 - **Border width:** any element (cards, modules, boundaries, collapsed modules, networks, legends) can have a thicker border: Auto, 2, 3 or 4 px in the inspector; a thicker card border takes the element’s colour.
+- **Bridges:** where two links cross, one hops over the other with a small arc, so a crossing never reads as a junction. Horizontal lines hop over vertical ones; it shows in PNG and SVG exports too.
 - **Polish:** light and dark themes, eased hover and selection states, drop-target highlights, appear and disappear animations, and flow animation on focused links.
 - **Export the selection:** with elements or links selected, every export (PNG, SVG and the text formats) covers just them, their contents and the links among them. With nothing selected, it covers the whole diagram as shown.
 - **Copy as PNG:** <kbd>Ctrl/⌘ Shift C</kbd> (or the menu, or a right-click) puts the selection, or the whole diagram, on the clipboard as an image, ready to paste into a document, a slide or a chat.

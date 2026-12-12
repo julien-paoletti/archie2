@@ -27,6 +27,7 @@ The engine and the editor never touch the DOM. They run in Node, which is why `n
 | `snapping.js` | Grid, object alignment (edges and centers) and equal-spacing snapping. Also returns guide geometry. |
 | `routing.js` | Orthogonal A\* router, plus simple, curved and straight variants and port spreading. |
 | `router.js` | `EdgeRouter`: route cache with precise invalidation and a per-frame time budget. |
+| `bridges.js` | `lineBridges`: where links cross, and which one hops over the other. |
 | `layout.js` | Container-aware layered (Sugiyama-style) auto layout. Gaps between ranks widen to fit link labels. |
 | `analysis.js` | Graph queries over links: transitive `dependencies` (up and down) and `pathsBetween` two nodes. |
 | `checks.js` | `checkDiagram`: review rules (boundary crossings without protocol, links going up or skipping a layer, orphans, duplicates, default names…). |
@@ -171,6 +172,7 @@ Unconnected siblings stack like a rank. Directions are `LR` and `TB`. On a 2,000
 - **Overview batching:** below 20% zoom, all links go into one path and nodes are filled in one batch per color.
 - **Collapsed modules:** drawn as stacked cards with an item count. Links proxied to the same pair of visible nodes are drawn once, labelled "N links".
 - **Link tags** (label over protocol) are placed by `#placeTags`: each slides along its link to a spot clear of other tags and of element cards (most constrained first, then two repair passes). Places are kept while the document doesn't change, so panning only places links coming into view.
+- **Bridges:** `lineBridges` (engine) finds the crossings among the routes drawn, and `#tracePath` adds an arc at each. The more horizontal link hops, or the one drawn later when both lean the same way. Only straight segments hop, never inside a rounded bend or under an arrowhead, and lines crossed close together share one bridge. The result is kept while the routes drawn stay the same, and skipped below 40% zoom or beyond 800 links.
 - **Fading:** the dependency focus and a playing flow fade what they leave out; context nodes of a module view are drawn at half strength.
 - **Overlays:** flow step badges and the current step's callout, quarter/third marks while sliding a link end, legends (content from `engine/legend.js`, cached per document version), status badges.
 - **Export:** `exportPNG()` and `exportSVG()` reuse the same scene drawing, without selection or hover decorations.

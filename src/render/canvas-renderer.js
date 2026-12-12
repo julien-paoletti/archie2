@@ -2,6 +2,7 @@ import { boundariesCrossed, busMembers, isOverlay, resolveType, showsAsCard } fr
 import { boundsOf, clamp, dist, inflate, intersects, lerpRect, pointAlong, union } from '../engine/geometry.js';
 import { SIDES, labelPoint, routeEdge, routeSimpleOrthogonal, sideNormal } from '../engine/routing.js';
 import { LEGEND, legendEntries } from '../engine/legend.js';
+import { BRIDGE_RADIUS, lineBridges } from '../engine/bridges.js';
 import { SVGContext } from './svg-context.js';
 import { TEXT_PAD, TEXT_SIZES } from './text.js';
 import { withAlpha } from './theme.js';
@@ -85,6 +86,8 @@ export class CanvasRenderer {
   #focus = null;
   /** Link tag places: edge id → { route, p, rect } (see #placeTags). */
   #tagMemo = new Map();
+  #bridges = new Map();
+  #bridgeMemo = { routes: [], radius: BRIDGE_RADIUS, result: new Map() };
   /** Module header text as last drawn: node id → rect (links are not drawn over it). */
   #headers = new Map();
   #lastLegend = null;
@@ -391,6 +394,8 @@ export class CanvasRenderer {
         for (const h of holes) ctx.rect(h.x, h.y, h.w, h.h);
         ctx.clip('evenodd');
       }
+      // Too small or too many to read crossings: skip the bridges.
+      this.#bridges = fast ? new Map() : this.#bridgesFor(routed);
       for (const [e, route] of routed) this.#drawEdge(ctx, e, route);
       if (holes.length) ctx.restore();
       for (const [n, r] of overlays) this.#drawOverlay(ctx, n, r, 'outline');
@@ -1609,6 +1614,31 @@ export class CanvasRenderer {
     ctx.restore();
   }
 
+  /** Where links hop over the ones they cross (engine/bridges.js), kept while the routes drawn stay the same. */
+  #bridgesFor(routed) {
+    const last = this.#bridgeMemo;
+    // Zoomed out, the arcs grow a little so they stay visible (whole units, so the memo holds while zooming).
+    const radius = Math.round(clamp(4 / this.z, BRIDGE_RADIUS, 9));
+    if (radius !== last.radius || routed.length !== last.routes.length || routed.some(([, r], i) => r !== last.routes[i])) {
+      const routes = routed.map(([, r]) => r);
+      this.#bridgeMemo = { routes, radius, result: lineBridges(routes, radius) };
+    }
+    return this.#bridgeMemo.result;
+  }
+
+  /** Continue the path along segment `a`→`b`, hopping over each of `spans` with an arc on its upper side. */
+  #traceBridges(ctx, a, b, spans) {
+    const len = dist(a, b), ux = (b.x - a.x) / len, uy = (b.y - a.y) / len;
+    // Turning clockwise from "backwards" goes through (uy, -ux): turn that way when it is up (left, on a vertical).
+    const cw = ux > 0 || (ux === 0 && uy < 0);
+    const quarter = (cw ? 1 : -1) * Math.PI / 2;
+    const back = Math.atan2(-uy, -ux), top = back + quarter, r = this.#bridgeMemo.radius;
+    for (const { from, to } of spans) {
+      ctx.arc(a.x + ux * from, a.y + uy * from, r, back, top, !cw);
+      ctx.arc(a.x + ux * to, a.y + uy * to, r, top, top + quarter, !cw);
+    }
+  }
+
   /** The route as a path; `shorten` / `shortenStart` leave room for arrowheads at the ends. */
   #tracePath(ctx, route, shorten = 0, shortenStart = 0) {
     const pts = route.points;
@@ -1630,12 +1660,15 @@ export class CanvasRenderer {
     }
     const n = pts.length;
     const last = { x: pts[n - 1].x - d.x * shorten, y: pts[n - 1].y - d.y * shorten };
+    const bridges = this.#bridges.get(route);
     ctx.moveTo(first.x, first.y);
     for (let i = 1; i < n - 1; i++) {
       const p = pts[i], q = i === n - 2 ? last : pts[i + 1];
       const rad = Math.min(12, dist(i === 1 ? first : pts[i - 1], p) / 2, dist(p, q) / 2);
+      if (bridges?.has(i - 1)) this.#traceBridges(ctx, pts[i - 1], p, bridges.get(i - 1));
       ctx.arcTo(p.x, p.y, q.x, q.y, rad);
     }
+    if (bridges?.has(n - 2)) this.#traceBridges(ctx, pts[n - 2], pts[n - 1], bridges.get(n - 2));
     ctx.lineTo(last.x, last.y);
   }
 
