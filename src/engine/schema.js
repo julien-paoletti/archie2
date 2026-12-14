@@ -32,8 +32,14 @@ const NODE_STYLE = {
   color, textSize: oneOf('sm', 'lg', 'xl'), align: oneOf('center', 'right'), autoWidth: oneOf(false),
   borderWidth: oneOf(...BORDER_WIDTHS),
 };
+/** A link end pinned on its element's border: a side, and how far along it (0–1). */
+const port = (v) => {
+  const p = plain(v);
+  return ['top', 'right', 'bottom', 'left'].includes(p.side) && Number.isFinite(p.t) ? { side: p.side, t: Math.min(1, Math.max(0, p.t)) } : undefined;
+};
 const EDGE_STYLE = {
   color, routing: oneOf('curved', 'straight'), points, labelT: (v) => (Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : undefined),
+  sourcePort: port, targetPort: port,
 };
 const EDGE_DATA = { tech: text(500), bidirectional: oneOf(true) };
 

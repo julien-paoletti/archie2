@@ -391,7 +391,7 @@ export function createHints(editor, root) {
       parts = [k('mod+g'), t('group'), dot(), k('alt+a'), t('align'), dot(), k('l'), t('layout'), dot(), k('delete'), t('remove')];
     } else if (edges.length) {
       key = 'edge';
-      parts = [k('enter'), t('label'), dot(), t('drag the line to reshape'), dot(), t('drag the label to slide it'), dot(), k('r'), t('reset route')];
+      parts = [k('enter'), t('label'), dot(), t('drag the line to reshape'), dot(), t('drag an end along a border to pin it'), dot(), k('r'), t('reset route')];
     } else {
       key = 'idle';
       parts = [t('Double-click to add'), dot(), t('hover a node, drag its ports to connect'), dot(), k('space'), t('+ drag to pan'), dot(), k('mod+k'), t('commands')];

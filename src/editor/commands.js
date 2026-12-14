@@ -66,7 +66,7 @@ export function createCommands(ed) {
     {
       id: 'edge.resetRoute', title: 'Reset link route', group: 'Arrange', keys: ['r'],
       run: () => ed.resetRoute(),
-      enabled: () => ed.selectedEdgeIds().some((id) => { const s = ed.doc.edges.get(id).style; return s?.points || s?.labelT != null; }),
+      enabled: () => ed.selectedEdgeIds().some((id) => ed.hasCustomRoute(id)),
     },
     {
       id: 'arrange.fit', title: 'Fit to content', group: 'Arrange', keys: ['f'],

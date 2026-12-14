@@ -1,4 +1,4 @@
-import { routeEdge, routeManual, routeToBus, separateSegments, spreadPorts, translateRoute } from './routing.js';
+import { pinOn, routeEdge, routeManual, routeToBus, separateSegments, spreadPorts, translateRoute } from './routing.js';
 import { boundsOf, center, inflate, intersects, union } from './geometry.js';
 
 const ROUTE_KEYS = ['x', 'y', 'w', 'h', 'parent'];
@@ -97,9 +97,12 @@ export class EdgeRouter {
     const mode = edge.style?.routing ?? 'orthogonal';
     if (sid === tid) return routeEdge(mode, s, s, { self: true });
     const points = edge.style?.points;
+    // Ends pinned to a spot on their element's border (not while a collapsed module stands in for it).
+    const from = sid === edge.source ? pinOn(s, edge.style?.sourcePort) : null;
+    const to = tid === edge.target ? pinOn(t, edge.style?.targetPort) : null;
     // A hand-made shape, unless it went stale (then: automatic routing below).
     if (points?.length) {
-      const manual = routeManual(mode, s, t, points);
+      const manual = routeManual(mode, s, t, points, from, to);
       if (manual) return manual;
     }
     // Links to a bus (shared network) drop straight onto it, wherever the member sits.
@@ -109,7 +112,7 @@ export class EdgeRouter {
       if (shape(sid) === 'bus') return routeToBus(t, s, false);
     }
     const obstacles = fast || mode !== 'orthogonal' ? [] : this.#obstacles(sid, tid, s, t);
-    return routeEdge(mode, s, t, { obstacles, fast, margin: this.margin });
+    return routeEdge(mode, s, t, { obstacles, fast, margin: this.margin, from, to });
   }
 
   #obstacles(sid, tid, s, t) {

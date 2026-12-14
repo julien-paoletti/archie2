@@ -38,7 +38,7 @@ The engine and the editor never touch the DOM. They run in Node, which is why `n
 
 ```js
 node = { id, type, parent, x, y, w, h, label, data: {}, style: {}, z, collapsed?, expanded?: { w, h } }
-edge = { id, type, source, target, label, data: {}, style: { routing?, points?, labelT?, color? } }
+edge = { id, type, source, target, label, data: {}, style: { routing?, points?, labelT?, color?, sourcePort?, targetPort? } }
 flow = { id, name, steps: [{ edge, label, reverse? }] }   // a request scenario over links
 ```
 
@@ -51,6 +51,7 @@ flow = { id, name, steps: [{ edge, label, reverse? }] }   // a request scenario 
 - `data` holds domain fields (`tech`, `description`, `stereotype`). `stereotype` is a free-text type label shown under the name instead of the type ("Backend" rather than "Component"); the caption reads "type label · tech". `style` holds presentation overrides (`color`, `routing`). Both are treated as immutable values: they are replaced, never mutated.
 - `edge.data.tech` is a link's protocol, drawn under its label in monospace (the tag is two lines when both are set).
 - `edge.style.points` holds a hand-made route: bends for orthogonal links, waypoints for straight and curved ones. `labelT` (0–1) is the label's position along the path.
+- `edge.style.sourcePort` / `targetPort` pin an end on its element's border: `{ side, t }`, a side and a fraction (0–1) along it from the left or top. Being relative, a pin follows moves and resizes.
 - A collapsed container keeps its contents, which stay in the tree and still move with it, but hides them. `expanded` remembers the size to restore.
 - `doc.hidden()` answers "is this node off screen" (inside a collapsed module, or outside the open view). `doc.visibleAncestor(id)` answers "what stands in for it"; collapsing above an open view doesn't count.
 
@@ -102,6 +103,11 @@ The router also handles three more cases:
   - Orthogonal links pass through stored bends. The ends slide along the node sides to stay aligned with the first and last bend, and an elbow is added when they can't.
   - Straight links are polylines through the waypoints; curved links are Catmull-Rom splines through them.
   - Manual routes skip obstacle avoidance and the display pass.
+- **Pinned ends** (`pinOn`, passed as `from` / `to`):
+  - The orthogonal search starts and ends only at the pinned spot, square to its side; where the search is skipped or fails, `routeBetweenPorts` joins the two spots. Curved links leave square to the pinned side, straight ones run from spot to spot.
+  - The route carries `pinned: { source, target }`, and the display pass leaves those ends alone.
+  - A hand-made orthogonal shape decides its own ends, so pinning drops the bends and dragging a segment drops the pins. Waypoints of straight and curved links keep them.
+  - While a collapsed module stands in for an end, its pin is ignored.
 - **Collapsed modules:** an end inside a collapsed module attaches to the module (a proxy). Hidden nodes are never obstacles. Collapsing or expanding clears the cache.
 - **Display pass** (`router.spread`, run on the routes on screen):
   - `spreadPorts` fans out edge ends that share a node side, ordered by where each edge heads, so no crossings are added.
@@ -141,7 +147,7 @@ Unconnected siblings stack like a rank. Directions are `LR` and `TB`. On a 2,000
   - `Pan` and `Marquee`.
   - `Drag`: snapping (Alt frees it), axis lock (Shift), drop-to-nest, and Ctrl/⌘ to drag a copy. Pressing or releasing Ctrl mid-drag switches between moving and copying. Hand-made routes between moved nodes travel with them.
   - `Resize`: edge-aware snapping, aspect lock, min size, contains children.
-  - `Connect` (drop on empty space to create a linked node) and `Reconnect`.
+  - `Connect` (drop on empty space to create a linked node) and `Reconnect`: a link end dropped near a border is pinned there (`editor.attachEnd`, magnetic at the half, thirds and quarters), on its own element or another one; dropped in the middle, it attaches automatically.
   - `Segment`: drag an orthogonal link's segment sideways.
   - `Waypoint`: insert or move a waypoint on a straight or curved link.
   - `Label`: slide a link label along its path, magnetic at the middle.

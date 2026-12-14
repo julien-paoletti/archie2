@@ -1,5 +1,5 @@
 import { snapRect, applyEdges } from '../engine/snapping.js';
-import { boundsOf, clamp, containsRect, dist, inflate, projectOnPolyline, rectFromPoints, snap } from '../engine/geometry.js';
+import { boundsOf, clamp, containsPoint, containsRect, dist, inflate, projectOnPolyline, rectFromPoints, snap } from '../engine/geometry.js';
 import { uid } from '../engine/document.js';
 import { insideRect, routeManual, sideOf } from '../engine/routing.js';
 
@@ -378,7 +378,10 @@ export class ConnectGesture {
   }
 }
 
-/** Drag a selected edge's endpoint onto another node. */
+/**
+ * Drag a selected edge's endpoint: along a border (of its own element or another one) to pin
+ * it at that spot, or into the middle of an element to let it attach automatically.
+ */
 export class ReconnectGesture {
   kind = 'reconnect';
 
@@ -389,15 +392,23 @@ export class ReconnectGesture {
     this.end = press.hit.end;
     const edge = ed.doc.edges.get(this.edgeId);
     this.fixed = this.end === 'target' ? edge.source : edge.target;
+    // What the end sits on now: its element, or the collapsed module standing in for it.
+    this.own = ed.doc.visibleAncestor(edge[this.end]);
+    this.proxied = this.own !== edge[this.end];
   }
 
   move(e) {
-    const ed = this.ed;
+    const ed = this.ed, z = ed.camera.zoom;
     const w = ed.toWorld(e);
-    const target = ed.nodeAt(w);
+    // Just outside its own element still counts: a border is a thin thing to stay on.
+    const own = ed.doc.nodes.get(this.own);
+    const target = ed.nodeAt(w) ?? (own && containsPoint(inflate(own, 12 / z), w) ? own : null);
+    const pinnable = target && target.id !== this.fixed && !(this.proxied && target.id === this.own);
+    const port = pinnable ? borderPort(target, w, z, e.alt) : null;
+    ed.overlay.sideMarks = port ? [port.marks] : [];
     ed.overlay.connect = {
       sourceId: this.fixed, targetId: target?.id ?? null, point: w,
-      reverse: this.end === 'source', edgeId: this.edgeId,
+      reverse: this.end === 'source', edgeId: this.edgeId, port: port && { side: port.side, t: port.t },
     };
     ed.invalidate();
   }
@@ -405,15 +416,37 @@ export class ReconnectGesture {
   up() {
     const ed = this.ed;
     const c = ed.overlay.connect;
-    ed.overlay.connect = null;
-    if (c?.targetId) ed.doc.transact('Reconnect edge', () => ed.doc.update(this.edgeId, { [this.end]: c.targetId }));
-    ed.invalidate();
+    this.cancel();
+    // Dropped back on the module standing in for it: the link stays on the element inside.
+    if (c?.targetId && !(this.proxied && c.targetId === this.own)) ed.attachEnd(this.edgeId, this.end, c.port, { to: c.targetId });
   }
 
   cancel() {
     this.ed.overlay.connect = null;
+    this.ed.overlay.sideMarks = [];
     this.ed.invalidate();
   }
+}
+
+/**
+ * The spot on `r`'s border that point `w` picks, as `{ side, t, marks }`, or null when `w` is
+ * in the middle of the element (which means: attach automatically). Magnetic at the half,
+ * thirds and quarters of the side unless `free`.
+ */
+function borderPort(r, w, zoom, free) {
+  const band = Math.min(Math.min(r.w, r.h) * 0.3, Math.max(16, 10 / zoom));
+  const gaps = { left: w.x - r.x, right: r.x + r.w - w.x, top: w.y - r.y, bottom: r.y + r.h - w.y };
+  const side = Object.keys(gaps).reduce((a, b) => (gaps[b] < gaps[a] ? b : a));
+  if (gaps[side] > band) return null;
+  const axis = side === 'top' || side === 'bottom' ? 'x' : 'y';
+  const lo = r[axis], len = axis === 'x' ? r.w : r.h, keep = Math.min(8, len / 4);
+  let c = clamp(w[axis], lo + keep, lo + len - keep);
+  const marks = sideMarks(r, side, axis, c);
+  if (!free) {
+    const near = marks.marks.reduce((a, m) => (Math.abs(m.pos - c) < Math.abs(a.pos - c) ? m : a));
+    if (Math.abs(near.pos - c) <= 7 / zoom) marks.hot = c = near.pos;
+  }
+  return { side, t: Math.round(((c - lo) / len) * 1000) / 1000, marks };
 }
 
 /** Remove repeated and collinear bends so stored routes stay minimal. */
@@ -541,7 +574,8 @@ export class SegmentGesture {
       const b = exitBend(end(edge.target), c, ax);
       if (b) bends.push(b);
     }
-    setStyle(ed, this.id, { points: cleanBends(bends) }, this.key);
+    // The hand-made shape decides where the link attaches from here on: pinned ends let go.
+    setStyle(ed, this.id, { points: cleanBends(bends), sourcePort: null, targetPort: null }, this.key);
     ed.invalidate();
   }
 

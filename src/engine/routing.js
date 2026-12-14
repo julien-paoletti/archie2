@@ -40,25 +40,53 @@ export function pickSides(src, tgt) {
   return tc.y >= sc.y ? ['bottom', 'top'] : ['top', 'bottom'];
 }
 
-export function routeEdge(mode, src, tgt, { obstacles = [], fast = false, self = false, margin = 20, points = null } = {}) {
+/**
+ * Where a pinned end attaches (`style.sourcePort` / `targetPort`, `{ side, t }`): at fraction
+ * `t` along `side` of `r`, from its left or top. Relative, so it follows a resize.
+ */
+export function pinPoint(r, pin) {
+  const half = (v) => Math.round(v * 2) / 2;
+  switch (pin.side) {
+    case 'top': return { x: half(r.x + r.w * pin.t), y: r.y };
+    case 'right': return { x: r.x + r.w, y: half(r.y + r.h * pin.t) };
+    case 'bottom': return { x: half(r.x + r.w * pin.t), y: r.y + r.h };
+    default: return { x: r.x, y: half(r.y + r.h * pin.t) };
+  }
+}
+
+/** A pin resolved on its rect: `{ side, p }`, or null when the end is not pinned. */
+export const pinOn = (r, pin) => (pin ? { side: pin.side, p: pinPoint(r, pin) } : null);
+
+/**
+ * `from` / `to` are pinned ends (see `pinOn`): the route starts or ends exactly there, square
+ * to that side. The route then carries `pinned: { source, target }`, which the display pass
+ * reads to leave those ends where they are.
+ */
+export function routeEdge(mode, src, tgt, { obstacles = [], fast = false, self = false, margin = 20, points = null, from = null, to = null } = {}) {
   if (self) return routeSelfLoop(src);
   if (points?.length) {
-    const manual = routeManual(mode, src, tgt, points);
+    const manual = routeManual(mode, src, tgt, points, from, to);
     if (manual) return manual;
   }
-  if (mode === 'straight') return routeStraight(src, tgt);
-  if (mode === 'curved') return routeCurved(src, tgt);
-  return fast ? routeSimpleOrthogonal(src, tgt) : routeOrthogonal(src, tgt, obstacles, { margin });
+  const pinned = from || to ? { pinned: { source: !!from, target: !!to } } : null;
+  let route;
+  if (mode === 'straight') route = routeStraight(src, tgt, from, to);
+  else if (mode === 'curved') route = routeCurved(src, tgt, from, to);
+  else if (fast) route = pinned ? routeBetweenPorts(src, tgt, from, to, margin) : routeSimpleOrthogonal(src, tgt);
+  else route = routeOrthogonal(src, tgt, obstacles, { margin, from, to });
+  return pinned ? { ...route, ...pinned } : route;
 }
 
-export function routeStraight(src, tgt) {
-  const a = center(src), b = center(tgt);
-  return finish('poly', [boundaryPoint(src, b), boundaryPoint(tgt, a)], { straight: true });
+export function routeStraight(src, tgt, from = null, to = null) {
+  const a = from?.p ?? boundaryPoint(src, to?.p ?? center(tgt));
+  const b = to?.p ?? boundaryPoint(tgt, from?.p ?? center(src));
+  return finish('poly', [a, b], { straight: true });
 }
 
-export function routeCurved(src, tgt) {
-  const [s0, s1] = pickSides(src, tgt);
-  const p0 = portPoint(src, s0), p3 = portPoint(tgt, s1);
+export function routeCurved(src, tgt, from = null, to = null) {
+  const [d0, d1] = pickSides(src, tgt);
+  const s0 = from?.side ?? d0, s1 = to?.side ?? d1;
+  const p0 = from?.p ?? portPoint(src, s0), p3 = to?.p ?? portPoint(tgt, s1);
   const n0 = sideNormal(s0), n1 = sideNormal(s1);
   const k = clamp(dist(p0, p3) * 0.45, 24, 180);
   return finish('bezier', [p0, { x: p0.x + n0.x * k, y: p0.y + n0.y * k }, { x: p3.x + n1.x * k, y: p3.y + n1.y * k }, p3]);
@@ -72,7 +100,7 @@ export function routeCurved(src, tgt) {
  * Manual routes carry `manual: true` (exempt from port spreading) and `legs`, which maps
  * each `poly` segment to the waypoint interval it belongs to.
  */
-export function routeManual(mode, src, tgt, points) {
+export function routeManual(mode, src, tgt, points, from = null, to = null) {
   // Waypoints left inside the link's own ends (an element was moved or resized over them)
   // are stale: drop them. If the shape would still run through either end, it is no longer
   // valid (the arrowhead would hide under an element): return null so the caller routes
@@ -83,7 +111,8 @@ export function routeManual(mode, src, tgt, points) {
   if (mode === 'orthogonal') {
     route = routeOrthogonalVia(src, tgt, kept);
   } else {
-    const ctrl = [boundaryPoint(src, kept[0]), ...kept, boundaryPoint(tgt, kept[kept.length - 1])];
+    // Pinned ends stay put; an orthogonal shape (above) decides its own ends through its bends.
+    const ctrl = [from?.p ?? boundaryPoint(src, kept[0]), ...kept, to?.p ?? boundaryPoint(tgt, kept[kept.length - 1])];
     if (mode === 'curved') {
       const { pts, legs } = catmullRom(ctrl);
       route = finish('poly', pts, { manual: true, smooth: true, legs });
@@ -163,6 +192,8 @@ export function separateSegments(routes, { gap = 8 } = {}) {
     if (r.kind !== 'poly' || r.manual || r.smooth || r.points.length < 3) continue;
     const p = r.points;
     for (let i = 0; i < p.length - 1; i++) {
+      // A pinned end stays where it was put, so its segment keeps its lane.
+      if ((i === 0 && r.pinned?.source) || (i === p.length - 2 && r.pinned?.target)) continue;
       const a = p[i], b = p[i + 1];
       const h = Math.abs(a.y - b.y) < 0.01, v = Math.abs(a.x - b.x) < 0.01;
       if (h === v) continue;
@@ -219,9 +250,38 @@ export function separateSegments(routes, { gap = 8 } = {}) {
       if (h) { pts[i].y += off; pts[i + 1].y += off; }
       else { pts[i].x += off; pts[i + 1].x += off; }
     }
-    out.set(id, finish('poly', pts));
+    const { pinned } = routes.get(id);
+    out.set(id, finish('poly', pts, pinned && { pinned }));
   }
   return out;
+}
+
+/**
+ * Orthogonal route between two attachment points, each leaving square to its side, with no
+ * obstacle avoidance: what pinned ends get where the full search is skipped or finds nothing.
+ * An end that is not pinned takes the middle of the side facing the other element.
+ */
+export function routeBetweenPorts(src, tgt, from = null, to = null, margin = 20) {
+  const [d0, d1] = pickSides(src, tgt);
+  const s0 = from?.side ?? d0, s1 = to?.side ?? d1;
+  const p0 = from?.p ?? portPoint(src, s0), p3 = to?.p ?? portPoint(tgt, s1);
+  const n0 = sideNormal(s0), n1 = sideNormal(s1);
+  // Facing each other with room in between: one jog halfway.
+  if (n0.x && n0.x === -n1.x && (p3.x - p0.x) * n0.x >= 2 * margin) {
+    const mx = (p0.x + p3.x) / 2;
+    return finish('poly', simplify([p0, { x: mx, y: p0.y }, { x: mx, y: p3.y }, p3]));
+  }
+  if (n0.y && n0.y === -n1.y && (p3.y - p0.y) * n0.y >= 2 * margin) {
+    const my = (p0.y + p3.y) / 2;
+    return finish('poly', simplify([p0, { x: p0.x, y: my }, { x: p3.x, y: my }, p3]));
+  }
+  // Otherwise step out of both sides and join the two exits with one corner: the one that
+  // doesn't send the link straight back through the element it just left.
+  const a = { x: p0.x + n0.x * margin, y: p0.y + n0.y * margin };
+  const b = { x: p3.x + n1.x * margin, y: p3.y + n1.y * margin };
+  const back = (c) => ((c.x - a.x) * n0.x + (c.y - a.y) * n0.y < -0.01 ? 1 : 0) + ((b.x - c.x) * n1.x + (b.y - c.y) * n1.y > 0.01 ? 1 : 0);
+  const c1 = { x: b.x, y: a.y }, c2 = { x: a.x, y: b.y };
+  return finish('poly', simplify([p0, a, back(c1) <= back(c2) ? c1 : c2, b, p3]));
 }
 
 /** Two-bend route between facing sides, no obstacle avoidance. Cheap: used for previews and LOD. */
@@ -252,14 +312,17 @@ export function routeSelfLoop(r) {
 /** Shortest end segment that still shows an arrowhead clear of the elements. */
 export const ARROW_ROOM = 18;
 
-export function routeOrthogonal(src, tgt, obstacles = [], { margin = 20, bendCost = 40 } = {}) {
+export function routeOrthogonal(src, tgt, obstacles = [], { margin = 20, bendCost = 40, from = null, to = null } = {}) {
   const gx = Math.max(tgt.x - (src.x + src.w), src.x - (tgt.x + tgt.w));
   const gy = Math.max(tgt.y - (src.y + src.h), src.y - (tgt.y + tgt.h));
-  if (gx < 0 && gy < 0) return routeSimpleOrthogonal(src, tgt);
+  // Pinned ends (`from`, `to`) leave only their own side and spot to the search.
+  const pinned = from || to;
+  const simple = () => (pinned ? routeBetweenPorts(src, tgt, from, to, margin) : routeSimpleOrthogonal(src, tgt));
+  if (gx < 0 && gy < 0) return simple();
   // Close elements: never squeeze the route into a gap too narrow for its arrowhead.
   // A straight shot across facing sides is kept when it fits; otherwise the full clearance
   // makes the facing exits unusable, so the search goes around through the other sides.
-  if (Math.max(gx, gy) < 2 * margin) {
+  if (Math.max(gx, gy) < 2 * margin && !pinned) {
     const straight = straightAcross(src, tgt, gx, gy);
     if (straight) return straight;
   }
@@ -285,6 +348,8 @@ export function routeOrthogonal(src, tgt, obstacles = [], { margin = 20, bendCos
   if (src.x > tgt.x + tgt.w) xs.add(r2((tgt.x + tgt.w + src.x) / 2));
   if (tgt.y > src.y + src.h) ys.add(r2((src.y + src.h + tgt.y) / 2));
   if (src.y > tgt.y + tgt.h) ys.add(r2((tgt.y + tgt.h + src.y) / 2));
+  for (const pin of [from, to]) if (pin) { xs.add(r2(pin.p.x)); ys.add(r2(pin.p.y)); }
+  const ports = (r, pin) => (pin ? [[SIDE_INDEX[pin.side], pin.p]] : SIDES.map((side, s) => [s, portPoint(r, side)]));
 
   const X = [...xs].sort((a, b) => a - b);
   const Y = [...ys].sort((a, b) => a - b);
@@ -315,12 +380,11 @@ export function routeOrthogonal(src, tgt, obstacles = [], { margin = 20, bendCos
   };
 
   const goals = new Map();
-  for (let s = 0; s < 4; s++) {
-    const p = portPoint(tgt, SIDES[s]);
+  for (const [s, p] of ports(tgt, to)) {
     const k = pointIndex({ x: p.x + DX[s] * m, y: p.y + DY[s] * m });
     if (k >= 0 && valid[k]) goals.set(k, (s + 2) & 3);
   }
-  if (!goals.size) return routeSimpleOrthogonal(src, tgt);
+  if (!goals.size) return simple();
   const goalPts = [...goals.keys()].map((k) => [X[k % NX], Y[(k / NX) | 0]]);
   const h = (x, y) => {
     let best = Infinity;
@@ -341,8 +405,7 @@ export function routeOrthogonal(src, tgt, obstacles = [], { margin = 20, bendCos
     }
   };
 
-  for (let s = 0; s < 4; s++) {
-    const p = portPoint(src, SIDES[s]);
+  for (const [s, p] of ports(src, from)) {
     const e = { x: p.x + DX[s] * m, y: p.y + DY[s] * m };
     const k = pointIndex(e);
     if (k >= 0 && valid[k]) relax(k * 4 + s, m, -1, e.x, e.y);
@@ -370,7 +433,7 @@ export function routeOrthogonal(src, tgt, obstacles = [], { margin = 20, bendCos
       relax(nk * 4 + nd, g[st] + len + (nd !== d ? bendCost : 0), st, X[ni], Y[nj]);
     }
   }
-  if (found < 0) return routeSimpleOrthogonal(src, tgt);
+  if (found < 0) return simple();
 
   const pts = [];
   let first = found;
@@ -382,7 +445,7 @@ export function routeOrthogonal(src, tgt, obstacles = [], { margin = 20, bendCos
   pts.reverse();
   const startSide = SIDES[first & 3];
   const endSide = SIDES[((found & 3) + 2) & 3];
-  return finish('poly', simplify([portPoint(src, startSide), ...pts, portPoint(tgt, endSide)]));
+  return finish('poly', simplify([from?.p ?? portPoint(src, startSide), ...pts, to?.p ?? portPoint(tgt, endSide)]));
 }
 
 /**
@@ -446,8 +509,10 @@ export function spreadPorts(items, { maxGap = 18 } = {}) {
     if (it.route.manual || it.route.straight || pts.length < 2 || it.source === it.target) continue;
     const s = sideOf(it.source, pts[0]);
     const t = sideOf(it.target, pts[pts.length - 1]);
-    if (s) add(it.sourceId + '|' + s, { it, end: 0, side: s, rect: it.source, far: pts[Math.min(2, pts.length - 1)] });
-    if (t) add(it.targetId + '|' + t, { it, end: 1, side: t, rect: it.target, far: pts[Math.max(0, pts.length - 3)] });
+    // Ends the user pinned stay out of it: they are where they were put.
+    const fixed = it.route.pinned;
+    if (s && !fixed?.source) add(it.sourceId + '|' + s, { it, end: 0, side: s, rect: it.source, far: pts[Math.min(2, pts.length - 1)] });
+    if (t && !fixed?.target) add(it.targetId + '|' + t, { it, end: 1, side: t, rect: it.target, far: pts[Math.max(0, pts.length - 3)] });
   }
   const offsets = new Map();
   for (const list of groups.values()) {
@@ -482,7 +547,8 @@ export function spreadPorts(items, { maxGap = 18 } = {}) {
     const n = pts.length;
     if (s) { shift(0, s); shift(1, s); }
     if (t) { shift(n - 1, t); shift(n - 2, t); }
-    out.set(it.id, bezier ? finish('bezier', pts) : finish('poly', simplify(pts)));
+    const keep = it.route.pinned && { pinned: it.route.pinned };
+    out.set(it.id, bezier ? finish('bezier', pts, keep) : finish('poly', simplify(pts), keep));
   }
   return out;
 }

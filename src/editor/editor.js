@@ -1071,8 +1071,9 @@ export class Editor extends Emitter {
     const style = withoutKeys(e.style, ['points', 'labelT']);
     this.doc.transact('Insert into link', () => {
       this.moveNodes([nodeId], p.x - (n.x + n.w / 2), p.y - (n.y + n.h / 2));
-      this.doc.update(edgeId, { target: nodeId, style });
-      this.doc.addEdge({ type: e.type, source: nodeId, target, data: { ...e.data }, style });
+      // Each half keeps the pinned end it still has; the new node's sides attach automatically.
+      this.doc.update(edgeId, { target: nodeId, style: withoutKeys(style, ['targetPort']) });
+      this.doc.addEdge({ type: e.type, source: nodeId, target, data: { ...e.data }, style: withoutKeys(style, ['sourcePort']) });
       this.fitContainers([nodeId]);
     });
   }
@@ -1391,14 +1392,33 @@ export class Editor extends Emitter {
     this.editLabel(box.id);
   }
 
-  /** Forget hand-made routes and label positions: back to automatic routing. */
+  /** Forget hand-made routes, pinned ends and label positions: back to automatic routing. */
   resetRoute(ids = this.selectedEdgeIds()) {
     this.doc.transact('Reset route', () => {
       for (const id of ids) {
         const e = this.doc.edges.get(id);
-        if (e) this.doc.update(id, { style: withoutKeys(e.style, ['points', 'labelT']) });
+        if (e) this.doc.update(id, { style: withoutKeys(e.style, ['points', 'labelT', 'sourcePort', 'targetPort']) });
       }
     });
+  }
+
+  /** Does the link have anything `resetRoute` would undo? */
+  hasCustomRoute(id) {
+    const s = this.doc.edges.get(id)?.style;
+    return !!(s?.points || s?.labelT != null || s?.sourcePort || s?.targetPort);
+  }
+
+  /**
+   * Pin an end of a link (`end`: 'source' | 'target') at `port` (`{ side, t }`) on its element's
+   * border, or back to automatic with null; `to` also moves that end to another element. An
+   * orthogonal link's hand-made bends go: they decided where it attached.
+   */
+  attachEnd(id, end, port, { to = null } = {}) {
+    const e = this.doc.edges.get(id);
+    if (!e || (!port && !e.style?.[end + 'Port'] && (!to || to === e[end]))) return;
+    const style = withoutKeys(e.style, [end + 'Port', ...(port && !e.style?.routing ? ['points'] : [])]);
+    if (port) style[end + 'Port'] = { side: port.side, t: port.t };
+    this.doc.transact(to && to !== e[end] ? 'Reconnect edge' : 'Attach link', () => this.doc.update(id, { ...(to && { [end]: to }), style }));
   }
 
   removeWaypoint(id, index) {
@@ -1741,7 +1761,12 @@ export class Editor extends Emitter {
     this.doc.transact('Reverse', () => {
       for (const id of ids) {
         const e = this.doc.edges.get(id);
-        if (e) this.doc.update(id, { source: e.target, target: e.source });
+        if (!e) continue;
+        // Pinned ends stay on their elements: the pins swap with the ends.
+        const style = withoutKeys(e.style, ['sourcePort', 'targetPort']);
+        if (e.style?.sourcePort) style.targetPort = e.style.sourcePort;
+        if (e.style?.targetPort) style.sourcePort = e.style.targetPort;
+        this.doc.update(id, { source: e.target, target: e.source, style });
       }
     });
   }

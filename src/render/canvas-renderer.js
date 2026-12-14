@@ -1,6 +1,6 @@
 import { boundariesCrossed, busMembers, isOverlay, resolveType, showsAsCard } from '../engine/schema.js';
 import { boundsOf, clamp, dist, inflate, intersects, lerpRect, pointAlong, union } from '../engine/geometry.js';
-import { SIDES, labelPoint, routeEdge, routeSimpleOrthogonal, sideNormal } from '../engine/routing.js';
+import { SIDES, labelPoint, pinOn, routeEdge, routeSimpleOrthogonal, sideNormal } from '../engine/routing.js';
 import { LEGEND, legendEntries } from '../engine/legend.js';
 import { BRIDGE_RADIUS, lineBridges } from '../engine/bridges.js';
 import { SVGContext } from './svg-context.js';
@@ -1799,7 +1799,15 @@ export class CanvasRenderer {
       if (s) {
         const pt = { x: c.point.x, y: c.point.y, w: 0, h: 0 };
         const [a, b] = c.reverse ? [t ?? pt, s] : [s, t ?? pt];
-        const route = t ? routeEdge('orthogonal', a, b, { fast: true }) : routeSimpleOrthogonal(a, b);
+        // A link end being dragged: its own routing, through the spot picked on the border
+        // (`c.port`) and the pin its other end may have.
+        const edge = c.edgeId ? doc.edges.get(c.edgeId) : null;
+        const moving = t ? pinOn(t, c.port) : null;
+        const fixed = edge && t && doc.visibleAncestor(s.id) === s.id ? pinOn(s, edge.style?.[c.reverse ? 'targetPort' : 'sourcePort']) : null;
+        const [from, to] = c.reverse ? [moving, fixed] : [fixed, moving];
+        const route = t
+          ? routeEdge(edge?.style?.routing ?? 'orthogonal', a, b, { fast: !from && !to, from, to })
+          : routeSimpleOrthogonal(a, b);
         ctx.save();
         ctx.lineCap = 'round';
         ctx.lineJoin = 'round';
@@ -1821,6 +1829,15 @@ export class CanvasRenderer {
           ctx.fill();
           ctx.lineWidth = 2 / z;
           ctx.strokeStyle = th.accent;
+          ctx.stroke();
+        }
+        if (moving) {
+          ctx.beginPath();
+          ctx.arc(moving.p.x, moving.p.y, 5 / z, 0, Math.PI * 2);
+          ctx.fillStyle = th.accent;
+          ctx.fill();
+          ctx.lineWidth = 2 / z;
+          ctx.strokeStyle = th.handleFill;
           ctx.stroke();
         }
       }
@@ -1868,14 +1885,15 @@ export class CanvasRenderer {
       }
       const r = ed.router.peek(single);
       if (r) {
-        for (const p of [r.points[0], r.points[r.points.length - 1]]) {
+        // End handles: solid where the user pinned the end, hollow where it attaches by itself.
+        for (const [p, pinned] of [[r.points[0], r.pinned?.source], [r.points[r.points.length - 1], r.pinned?.target]]) {
           const s = ed.toScreen(p);
           ctx.beginPath();
           ctx.arc(s.x, s.y, 5, 0, Math.PI * 2);
-          ctx.fillStyle = th.handleFill;
+          ctx.fillStyle = pinned ? th.accent : th.handleFill;
           ctx.fill();
           ctx.lineWidth = 2;
-          ctx.strokeStyle = th.accent;
+          ctx.strokeStyle = pinned ? th.handleFill : th.accent;
           ctx.stroke();
         }
       }

@@ -308,7 +308,7 @@ export function createInspector(editor, app, root, { icons, palette }) {
       section(null, h('div', { class: 'actions' },
         action('edit', 'Edit label', () => editor.editLabel(e.id), 'enter'),
         !e.data?.bidirectional && action('swap', 'Reverse direction', () => editor.reverseEdges([e.id])),
-        (e.style?.points || e.style?.labelT != null) && action('routeOrth', 'Reset route', () => editor.resetRoute([e.id]), 'r'),
+        editor.hasCustomRoute(e.id) && action('routeOrth', 'Reset route', () => editor.resetRoute([e.id]), 'r'),
         action('trash', 'Delete', () => editor.deleteSelection(), 'delete', 'danger'),
       )),
     ];
@@ -551,7 +551,7 @@ export function createSelectionBar(editor, app, root, { palette }) {
       items.push(colorBtn(edges), btn(icons[cur], `Routing: ${cur} (click to change)`, () => editor.setStyle(edges, { routing: next === 'orthogonal' ? null : next })));
       if (edges.length === 1) items.push(btn('edit', 'Label  ·  Enter', () => editor.editLabel(e.id)));
       items.push(btn('swap', 'Reverse', () => editor.reverseEdges(edges)));
-      if (edges.some((id) => { const s = doc.edges.get(id).style; return s?.points || s?.labelT != null; })) {
+      if (edges.some((id) => editor.hasCustomRoute(id))) {
         items.push(btn('undo', 'Reset route  ·  R', () => editor.resetRoute(edges)));
       }
     }
