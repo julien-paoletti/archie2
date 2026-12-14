@@ -119,7 +119,7 @@ button { font: inherit; color: inherit; }
 [data-tip]:hover::after { opacity: 1; transform: translate(-50%, 0); transition-delay: 0.45s; }
 [data-tip-pos="right"]::after { left: calc(100% + 10px); top: 50%; transform: translate(-4px, -50%); }
 [data-tip-pos="right"]:hover::after { transform: translate(0, -50%); }
-.zoombar [data-tip]::after, .selbar [data-tip]::after { top: auto; bottom: calc(100% + 8px); }
+.zoombar [data-tip]::after, .selbar [data-tip]::after, .tabs [data-tip]::after { top: auto; bottom: calc(100% + 8px); }
 
 .kbd { display: inline-flex; gap: 3px; margin-left: auto; }
 kbd {
@@ -208,11 +208,38 @@ kbd {
 .minimap canvas { display: block; border-radius: 10px; cursor: pointer; }
 .minimap.hidden { opacity: 0; transform: scale(0.92) translateY(8px); pointer-events: none; }
 
+/* ───────────────────────────── footer: page tabs, then hints */
+.footer {
+  position: absolute; left: 70px; right: 260px; bottom: 12px;
+  display: flex; align-items: center; gap: 14px;
+  pointer-events: none;
+}
+.tabs { flex: 0 1 auto; display: flex; align-items: center; gap: 2px; min-width: 0; max-width: 60%; height: 42px; padding: 0 5px; pointer-events: auto; }
+/* Many pages scroll sideways (which clips: no tooltips or outer shadows on the tabs themselves). */
+.tabs-strip { display: flex; align-items: center; gap: 2px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+.tab {
+  flex: none; display: inline-flex; align-items: center; max-width: 180px; height: 32px; padding: 0 11px;
+  border: 0; border-radius: 9px; background: transparent; color: var(--muted);
+  font-weight: 550; white-space: nowrap; cursor: pointer;
+  transition: background-color 0.14s var(--ease), color 0.14s var(--ease), transform 0.18s var(--ease);
+}
+.tab-name { overflow: hidden; text-overflow: ellipsis; }
+.tab:hover { background: var(--hover); color: var(--text); }
+.tab.on { background: var(--accent-soft); color: var(--accent); }
+.tab:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.tab.dragging { position: relative; z-index: 1; background: var(--panel-solid); box-shadow: inset 0 0 0 1px var(--border-strong); cursor: grabbing; transition: none; }
+.tab.editing { max-width: none; background: var(--panel-solid); box-shadow: inset 0 0 0 1.5px var(--accent); cursor: text; }
+.tab-input {
+  padding: 0; border: 0; outline: none; background: transparent; color: var(--text);
+  font: inherit; font-weight: 550; user-select: text;
+}
+.tab-add { flex: none; min-width: 32px; height: 32px; }
+.playing .tabs { max-width: 26vw; }
+
 /* ───────────────────────────── hints */
 .hints {
-  position: absolute; left: 70px; bottom: 18px;
+  flex: 1; min-width: 0;
   display: flex; align-items: center; flex-wrap: wrap; gap: 6px;
-  max-width: calc(100vw - 420px);
   color: var(--muted); font-size: 12px;
   pointer-events: none !important;
   opacity: 0; transform: translateY(4px);
@@ -423,6 +450,9 @@ button.crumb:hover { background: var(--hover); color: var(--text); }
 .present-badge { padding: 3px 8px; border-radius: 6px; background: var(--accent-soft); color: var(--accent); font-size: 11px; font-weight: 650; }
 .present-badge[hidden] { display: none; }
 .present-bar .btn-label .kbd { margin-left: 4px; }
+/* Presenting keeps the tabs when there is more than one page, to turn them. */
+.presenting .footer { left: 12px; }
+.presenting .tabs.single, .presenting .tab-add { display: none; }
 .presenting .topbar, .presenting .dock, .presenting .inspector, .presenting .selbar, .presenting .hints { display: none !important; }
 
 /* ───────────────────────────── hover card */

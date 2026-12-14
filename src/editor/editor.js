@@ -18,6 +18,7 @@ import { comboOf, createCommands } from './commands.js';
 import { DependencyFocus } from './focus.js';
 import { Flows } from './flows.js';
 import { Views } from './views.js';
+import { Pages } from './pages.js';
 import { LAYER_GAP, busMembers, containerInsets, isOverlay, layerStack, resolveType, showsAsCard } from '../engine/schema.js';
 
 const DRAG_THRESHOLD = 4;
@@ -87,6 +88,8 @@ export class Editor extends Emitter {
     this.deps = new DependencyFocus(this);
     this.flows = new Flows(this);
     this.views = new Views(this);
+    // Several diagrams in one document: `doc` holds the page on show (callers use `editor.pages`).
+    this.pages = new Pages(this);
 
     this.commands = new Map();
     this.keymap = new Map();
@@ -1878,19 +1881,14 @@ export class Editor extends Emitter {
 
   // ───────────────────────────── persistence
 
+  /** Replace the whole document: one diagram, or several pages (pages.js). */
   load(json, { fit = true } = {}) {
-    this.cancelGesture();
-    this.endEdit();
-    this.doc.load(json);
-    this.history.clear();
-    this.setSelection([]);
-    this.showFlow(null);
-    this.emit('view', null);
-    if (fit) this.fitView({ animate: false });
+    this.pages.load(json, { fit });
   }
 
-  toJSON() {
-    return this.doc.toJSON();
+  /** The whole document, every page. `state`: with each page's camera and open view. */
+  toJSON(opts) {
+    return this.pages.toJSON(opts);
   }
 }
 

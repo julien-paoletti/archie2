@@ -11,6 +11,7 @@ import { createBreadcrumb, createDock, createFlowPlayer, createHints, createMini
 import { flowToMermaidSequence } from './domain/formats/sequence.js';
 import { createInspector, createSelectionBar } from './ui/inspector.js';
 import { createHoverCard } from './ui/hovercard.js';
+import { createPageTabs } from './ui/pages.js';
 import { createChecks } from './ui/checks.js';
 import { createCommandPalette, createContextMenu, createHelp, createImportDialog, createTemplatePicker } from './ui/overlays.js';
 import { templates } from './domain/templates.js';
@@ -35,6 +36,9 @@ const DOC_KEY = 'archie:document';
 const BACKUP_KEY = 'archie:backup';
 const PREFS_KEY = 'archie:prefs';
 const SETTING_KEYS = ['snapToGrid', 'snapToObjects', 'showGrid', 'layoutDirection'];
+
+/** Whether saved diagram JSON holds anything, on any page. */
+const hasContent = (json) => (json?.pages ?? [json]).some((p) => p?.nodes?.length > 0);
 
 const read = (key) => {
   try {
@@ -76,6 +80,8 @@ class App extends Emitter {
 
   get colors() { return themes[this.theme]; }
   get fileName() { return this.fileHandle?.name ?? null; }
+  /** What an export of the page on show is called: the title, with the page's name when there are several. */
+  get exportTitle() { return editor.pages.count > 1 ? `${this.title} — ${editor.pages.name}` : this.title; }
   get canSaveInPlace() { return files.supported; }
 
   bindFile(handle, { dirty = false } = {}) {
@@ -152,7 +158,7 @@ class App extends Emitter {
     editor.camera.set({ x: -editor.camera.size.w / 2, y: -editor.camera.size.h / 2, zoom: 1 });
     this.setTitle('Untitled architecture', { edit: false });
     this.bindFile(null);
-    if (json.nodes.length) toast('New diagram', { action: { label: 'Restore', run: () => restore(json) }, timeout: 6000, icon: 'file' });
+    if (hasContent(json)) toast('New diagram', { action: { label: 'Restore', run: () => restore(json) }, timeout: 6000, icon: 'file' });
   }
 
   loadSample() {
@@ -165,17 +171,27 @@ class App extends Emitter {
     if (!t) return;
     const json = editor.toJSON();
     const title = this.title;
-    this.#openModel(t.build(), t.title);
-    if (json.nodes.length) toast(`New ${t.title.toLowerCase()}`, { action: { label: 'Restore', run: () => restore({ ...json, title }) }, timeout: 6000, icon: 'file' });
+    if (this.#openModel(t.build(), t.title) && hasContent(json)) toast(`New ${t.title.toLowerCase()}`, { action: { label: 'Restore', run: () => restore({ ...json, title }) }, timeout: 6000, icon: 'file' });
   }
 
-  /** Load a model without positions: lay it out, frame it, unbind the file. */
+  /**
+   * Load a model without positions: lay it out and frame it. It becomes the document (true),
+   * unless there are several pages and the one on show is empty: then it fills that page
+   * and the others stay.
+   */
   #openModel(model, title) {
-    editor.load(model, { fit: false });
+    const fill = editor.pages.count > 1 && !editor.doc.nodes.size;
+    if (fill) editor.pages.fill(model);
+    else editor.load(model, { fit: false });
     editor.autoLayout({ history: false, animate: false, fit: false });
     editor.fitView({ animate: false });
+    if (fill) {
+      if (/^Page \d+$/.test(editor.pages.name)) editor.pages.rename(editor.pages.current, title);
+      return false;
+    }
     this.setTitle(title, { edit: false });
     this.bindFile(null);
+    return true;
   }
 
   stressTest() {
@@ -260,7 +276,7 @@ class App extends Emitter {
     const only = editor.exportScope();
     const blob = await renderer.exportPNG({ scale: 2, only });
     if (!blob) return toast('Nothing to export yet', { icon: 'image' });
-    download(blob, `${slug(this.title)}.png`);
+    download(blob, `${slug(this.exportTitle)}.png`);
     if (only) toast('Exported the selection as PNG', { icon: 'image' });
   }
 
@@ -283,13 +299,13 @@ class App extends Emitter {
     const only = editor.exportScope();
     const svg = renderer.exportSVG({ only });
     if (!svg) return toast('Nothing to export yet', { icon: 'image' });
-    download(new Blob([svg], { type: 'image/svg+xml' }), `${slug(this.title)}.svg`);
+    download(new Blob([svg], { type: 'image/svg+xml' }), `${slug(this.exportTitle)}.svg`);
     if (only) toast('Exported the selection as SVG', { icon: 'image' });
   }
 
   /** The diagram (or the selection) as text: 'mermaid' | 'plantuml' | 'structurizr' | 'markdown'. */
   textOf(format, doc = editor.exportDocument()) {
-    const opts = { title: this.title, direction: editor.settings.layoutDirection };
+    const opts = { title: this.exportTitle, direction: editor.settings.layoutDirection };
     return TEXT_FORMATS[format].build(doc, opts);
   }
 
@@ -297,7 +313,7 @@ class App extends Emitter {
     const doc = editor.exportDocument();
     if (!doc.nodes.size) return toast('Nothing to export yet', { icon: 'file' });
     const f = TEXT_FORMATS[format];
-    download(new Blob([this.textOf(format, doc)], { type: 'text/plain' }), `${slug(this.title)}.${f.ext}`);
+    download(new Blob([this.textOf(format, doc)], { type: 'text/plain' }), `${slug(this.exportTitle)}.${f.ext}`);
     if (doc !== editor.doc) toast(`Exported the selection as ${f.name}`, { icon: 'file' });
   }
 
@@ -317,8 +333,7 @@ class App extends Emitter {
     if (!model.nodes.length) throw new Error('No elements in that flowchart');
     if (replace) {
       const json = editor.toJSON(), title = this.title;
-      this.#openModel(model, 'Imported diagram');
-      if (json.nodes.length) toast('Imported as a new diagram', { action: { label: 'Restore', run: () => restore({ ...json, title }) }, timeout: 6000, icon: 'upload' });
+      if (this.#openModel(model, 'Imported diagram') && hasContent(json)) toast('Imported as a new diagram', { action: { label: 'Restore', run: () => restore({ ...json, title }) }, timeout: 6000, icon: 'upload' });
     } else {
       const top = editor.importModel(model);
       toast(`Imported ${plural(model.nodes.length, 'element')} and ${plural(model.edges.length, 'link')}`, { icon: 'upload', action: { label: 'Undo', run: () => editor.undo() } });
@@ -328,12 +343,12 @@ class App extends Emitter {
 
   openImport() { importDialog.open(); }
 
-  hasBackup() { return !!read(BACKUP_KEY)?.nodes?.length; }
+  hasBackup() { return hasContent(read(BACKUP_KEY)); }
 
   /** Bring back the diagram a shared link replaced (the current one becomes the backup). */
   restoreBackup() {
     const backup = read(BACKUP_KEY);
-    if (!backup?.nodes?.length) return;
+    if (!hasContent(backup)) return;
     write(BACKUP_KEY, { title: this.title, ...editor.toJSON() });
     try {
       restore(backup);
@@ -374,7 +389,7 @@ class App extends Emitter {
 
   /** Copy a link that carries the whole diagram (`view`: opens read-only, presenting). */
   async shareLink(mode = 'edit') {
-    if (!editor.doc.nodes.size) return toast('Nothing to share yet', { icon: 'link' });
+    if (editor.pages.empty) return toast('Nothing to share yet', { icon: 'link' });
     try {
       const code = await encodeDiagram({ title: this.title, ...editor.toJSON() });
       const url = `${location.origin}${location.pathname}#${mode === 'view' ? 'v' : 'd'}=${code}`;
@@ -406,10 +421,11 @@ const updateInsets = () => {
   // The inspector's width comes from CSS (and its breakpoints): measure it, plus its margins.
   const inspector = document.querySelector('.inspector');
   editor.camera.insets = app.presenting
-    ? { top: 72, left: 24, right: 24, bottom: 24 }
-    : { top: 64, left: 64, right: app.inspectorOpen ? (inspector?.offsetWidth || 288) + 24 : 0, bottom: 52 };
+    ? { top: 72, left: 24, right: 24, bottom: editor.pages.count > 1 ? 60 : 24 }
+    : { top: 64, left: 64, right: app.inspectorOpen ? (inspector?.offsetWidth || 288) + 24 : 0, bottom: 58 };
 };
 app.on('change', updateInsets);
+editor.on('pages', updateInsets);
 addEventListener('resize', updateInsets);
 updateInsets();
 
@@ -457,7 +473,7 @@ createFlowPlayer(editor, root);
 createBreadcrumb(editor, root);
 createDock(editor, app, root, icons);
 createMinimap(editor, createViewControls(editor, app, root), app);
-createHints(editor, root);
+createHints(editor, createPageTabs(editor, root));
 createInspector(editor, app, root, { icons, palette });
 createSelectionBar(editor, app, root, { palette });
 createHoverCard(editor, root, { icons });
@@ -474,6 +490,10 @@ const importDialog = createImportDialog(app, { extract: extractMermaid });
 editor.on('layout', () => toast('Auto layout applied', { icon: 'layout', action: { label: 'Undo', run: () => editor.undo() } }));
 editor.on('settings', () => app.savePrefs());
 editor.on('notice', ({ message, icon }) => toast(message, { icon }));
+// Pages are not in the undo history: a deleted one comes back from its toast.
+editor.on('pages', ({ removed }) => {
+  if (removed) toast(`Deleted ${removed.name}`, { icon: 'trash', timeout: 8000, action: { label: 'Restore', run: () => editor.pages.restore(removed) } });
+});
 // Esc with nothing left to undo (no selection, no focus): leave the presentation.
 editor.on('escape', () => app.present(false));
 
@@ -561,8 +581,7 @@ function scheduleSave() {
   if (app.viewOnly) return;
   clearTimeout(saveTimer);
   saveTimer = setTimeout(() => {
-    const { x, y, zoom } = editor.camera;
-    write(DOC_KEY, { title: app.title, camera: { x, y, zoom }, view: editor.viewRoot, fileDirty: app.fileDirty, ...editor.toJSON() });
+    write(DOC_KEY, { title: app.title, fileDirty: app.fileDirty, ...editor.toJSON({ state: true }) });
   }, 400);
 }
 editor.on('docchange', (e) => {
@@ -571,13 +590,16 @@ editor.on('docchange', (e) => {
 });
 editor.on('camera', scheduleSave);
 editor.on('view', scheduleSave);
+editor.on('pages', ({ edit }) => {
+  if (edit) app.markDirty();
+  scheduleSave();
+});
 
 /** Load diagram JSON from anywhere (storage, file, link): sanitized first, so it can't break the app. */
 function restore(raw) {
   const json = sanitizeDiagram(raw, architectureSchema);
-  editor.load(json, { fit: !json.camera });
-  if (json.view && editor.canOpenView(json.view)) editor.openView(json.view, { animate: false });
-  if (json.camera) editor.camera.set(json.camera);
+  // Each page comes back with its camera and open view, when it has them; else it is framed.
+  editor.load(json);
   app.setTitle(json.title ?? 'Untitled architecture', { edit: false });
 }
 
@@ -588,10 +610,10 @@ function restore(raw) {
 function keepAsOwn(message) {
   const previous = read(DOC_KEY);
   // Keep the replaced diagram in its own slot: restorable from the menu, not only from the toast.
-  if (previous?.nodes?.length) write(BACKUP_KEY, previous);
+  if (hasContent(previous)) write(BACKUP_KEY, previous);
   app.bindFile(null);
   scheduleSave();
-  if (previous?.nodes?.length) {
+  if (hasContent(previous)) {
     toast(message, { icon: 'link', timeout: 12000, action: { label: 'Restore yours', run: () => app.restoreBackup() } });
   } else {
     toast(message, { icon: 'link' });
@@ -625,7 +647,7 @@ function slug(s) {
 /** The diagram kept in this browser, else the sample. */
 function openSaved() {
   const saved = read(DOC_KEY);
-  if (!saved?.nodes?.length) return app.loadSample();
+  if (!hasContent(saved)) return app.loadSample();
   try {
     restore(saved);
     // Re-bind the file this diagram was saved to (permission is asked again on the next Save).

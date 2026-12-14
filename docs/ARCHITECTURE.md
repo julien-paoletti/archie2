@@ -4,9 +4,9 @@ Archie is a static, dependency-free web app (ES modules, no build step). The cod
 
 ```text
  ui/       DOM chrome: toolbar, dock, inspector, palette, menus, label editor, minimap,
-           hover card, checks panel, presentation bar, flow player, breadcrumb, share links
+           hover card, checks panel, presentation bar, flow player, breadcrumb, page tabs, share links
  render/   Canvas 2D renderer: draws the scene, owns visual-only animation state
- editor/   Interaction model: selection, gestures, commands, camera, views, flows (no DOM)
+ editor/   Interaction model: selection, gestures, commands, camera, views, flows, pages (no DOM)
  engine/   Headless core: document, history, spatial index, snapping, routing, layout,
            graph analysis, diagram checks, legend content, input sanitizing
  domain/   The architecture schema (node/edge kinds, icons, colors), starter templates and
@@ -46,6 +46,7 @@ flow = { id, name, steps: [{ edge, label, reverse? }] }   // a request scenario 
 - Flows are a third kind in the document (`k: 'flow'` ops), so they undo, save and share like the rest. Removing a link removes its steps in the same transaction.
 - `doc.setScope(id)` limits what is shown to a module's contents plus their direct neighbours (`doc.context()`), for module views. It is view state: not undoable, not in the patches.
 
+- A document is one or more **pages**, each a diagram of its own (see Pages below). Saved, a document with pages is `{ pages: [{ id, name, nodes, edges, flows }], page }` (`page`: the one on show); a single page never named is written as a plain diagram, as before pages existed.
 - Coordinates are absolute world units. Moving a container moves its descendants (`moveBy`).
 - `type` is resolved through the schema: default size, whether it's a container, and visuals.
 - `data` holds domain fields (`tech`, `description`, `stereotype`). `stereotype` is a free-text type label shown under the name instead of the type ("Backend" rather than "Component"); the caption reads "type label · tech". `style` holds presentation overrides (`color`, `routing`). Both are treated as immutable values: they are replaced, never mutated.
@@ -160,8 +161,9 @@ Unconnected siblings stack like a rank. Directions are `LR` and `TB`. On a 2,000
   - **Flows** (`flow = { id, step, recording }`): recording turns link clicks into steps; playing (`step ≥ 0`) highlights one step, `flowFocus()` lights the flow, arrows step through.
   - **Module views** (`openView`, `viewUp`, `viewPath`): set the document scope. New or dropped things outside every box go into the view's module (`containerAt` falls back to it); context nodes are never re-parented.
   - **Read-only** (`setReadOnly`, presenting and view-only links): drags pan, and only commands of the View group or flagged `readOnly` run (`allowed(cmd)`). The document is locked too (`doc.locked`): it refuses any transaction not flagged `force` (collapsing, legend sizing), whatever path tries.
+  - **Pages** (`editor.pages`, `pages.js`): several diagrams in one document. `editor.doc` always holds the page on show, so the engine, the renderer and every command work on one diagram and know nothing of pages. The other pages wait as JSON, each with its camera, open view and undo stacks (`history.swap`), and come back with them (`open`, `step`). `add`, `duplicate`, `rename`, `move`, `remove` change the list; they are not undo steps, and `remove` hands the page back for `restore` (the app offers it in a toast). `fill` replaces the page on show. `editor.load` and `editor.toJSON` cover the whole document. Ids are unique within a page only.
   - `escape()` steps back one level through all of these: selection, flow, focus, view, then emits `escape` for the app.
-- **Events** the UI listens to: `invalidate`, `selectionchange`, `docchange`, `history`, `hover`, `gesture`, `camera`, `cursor`, `tool`, `settings`, `edit-label`, `edit-end`, `commit-edit`, `contextmenu`, `layout`, `notice` (a toast), `dependencies` (the focus mode toggled), `flow`, `view`, `escape`.
+- **Events** the UI listens to: `invalidate`, `selectionchange`, `docchange`, `history`, `hover`, `gesture`, `camera`, `cursor`, `tool`, `settings`, `edit-label`, `edit-end`, `commit-edit`, `contextmenu`, `layout`, `notice` (a toast), `dependencies` (the focus mode toggled), `flow`, `view`, `pages` (`{ edit, removed? }`: the list or the page on show changed), `rename-page`, `escape`.
 
 ## Renderer (`src/render`)
 
@@ -252,7 +254,7 @@ Two more schema flags:
 
 ## Input from outside
 
-Diagrams arrive from files, share links (`#d=` / `#v=`, deflate + base64url in the URL fragment: `ui/share.js`, nothing is uploaded), the clipboard and storage. Everything goes through `sanitizeDiagram` before `load`: shape checks, bounded sizes and text, unknown kinds mapped to defaults, missing parents and parent cycles repaired, dangling links and steps dropped. Decoding a link caps the inflated size. Text is only ever drawn on the canvas or set as DOM text; links open only if http(s).
+Diagrams arrive from files, share links (`#d=` / `#v=`, deflate + base64url in the URL fragment: `ui/share.js`, nothing is uploaded), the clipboard and storage. Everything goes through `sanitizeDiagram` before `load` (page by page, when the document has pages): shape checks, bounded sizes and text, unknown kinds mapped to defaults, missing parents and parent cycles repaired, dangling links and steps dropped. Decoding a link caps the inflated size. Text is only ever drawn on the canvas or set as DOM text; links open only if http(s).
 
 ## Performance notes
 

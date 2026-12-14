@@ -37,6 +37,9 @@ export function createCommandPalette(editor, app, { icons }) {
     for (const f of editor.doc.flows.values()) {
       out.push({ kind: 'cmd', title: `Play flow: ${f.name || 'Untitled flow'}`, group: 'Flows', run: () => editor.playFlow(f.id), enabled: f.steps.length > 0 });
     }
+    for (const p of editor.pages.list) {
+      if (p.id !== editor.pages.current) out.push({ kind: 'cmd', title: `Go to page: ${p.name}`, group: 'Pages', run: () => editor.pages.open(p.id), enabled: true });
+    }
     if (!editor.readOnly) out.push({ kind: 'cmd', title: 'New flow', group: 'Flows', run: () => editor.createFlow(), enabled: true });
     for (const n of editor.doc.nodes.values()) {
       const t = resolveType(editor.schema, n);
@@ -265,6 +268,8 @@ const GESTURES = [
   ['Hover an element', 'Its details: description, owner, status, links'],
   ['Click links while recording a flow', 'Add them as steps, in order'],
   ['Paste Mermaid text', 'Import it as elements'],
+  ['Double-click a page tab', 'Rename the page'],
+  ['Drag a page tab', 'Reorder the pages (right-click for more)'],
 ];
 
 /** Keyboard & gesture reference, generated from the command registry each time it opens. */

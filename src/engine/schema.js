@@ -10,7 +10,7 @@ export function resolveType(schema, node) {
   return v ? { ...t, ...v, typeLabel: t.label } : t;
 }
 
-const LIMITS = { items: 50000, id: 200, text: 20000, size: 200000 };
+const LIMITS = { items: 50000, id: 200, text: 20000, size: 200000, pages: 200 };
 const HEX_COLOR = /^#[0-9a-f]{6}$/i;
 
 const plain = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : {});
@@ -60,9 +60,27 @@ function fields(o, spec) {
  * types (retired ones become their successor, unknown ones fall back to the defaults), `data` and `style` reduced to known fields
  * of the right type (colours as #rrggbb), existing parents without cycles, links between
  * existing elements. Throws on something that isn't a diagram at all; otherwise repairs quietly.
+ * A document with `pages` comes back as `{ title, pages: [{ id, name, nodes, ... }], page }`.
  */
 export function sanitizeDiagram(json, schema) {
-  if (!json || typeof json !== 'object' || !Array.isArray(json.nodes)) throw new Error('not an Archie diagram (no elements)');
+  if (!json || typeof json !== 'object') throw new Error('not an Archie diagram (no elements)');
+  const head = { title: json.title == null ? null : str(json.title, 300), fileDirty: !!json.fileDirty };
+  if (!Array.isArray(json.pages)) return { ...head, ...sanitizePage(json, schema) };
+  // Several pages: each is a diagram of its own, with a name and an id the tabs go by.
+  const pages = [];
+  for (const raw of json.pages.slice(0, LIMITS.pages)) {
+    if (!raw || typeof raw !== 'object' || !Array.isArray(raw.nodes)) continue;
+    let id = str(raw.id, LIMITS.id);
+    for (let n = pages.length + 1; !id || pages.some((p) => p.id === id); n++) id = 'page' + n;
+    pages.push({ id, name: str(raw.name, 100).trim() || `Page ${pages.length + 1}`, ...sanitizePage(raw, schema) });
+  }
+  if (!pages.length) throw new Error('not an Archie diagram (no pages)');
+  return { ...head, pages, page: (pages.find((p) => p.id === json.page) ?? pages[0]).id };
+}
+
+/** One diagram: a whole single-page document, or a page of one. */
+function sanitizePage(json, schema) {
+  if (!Array.isArray(json.nodes)) throw new Error('not an Archie diagram (no elements)');
   if (json.nodes.length > LIMITS.items || (json.edges?.length ?? 0) > LIMITS.items) throw new Error('too many elements');
   const nodeData = (t) => ({
     tech: text(500), description: text(LIMITS.text), stereotype: text(200), owner: text(200),
@@ -127,7 +145,7 @@ export function sanitizeDiagram(json, schema) {
   const c = json.camera;
   const camera = c && [c.x, c.y, c.zoom].every(Number.isFinite) ? { x: num(c.x, 0), y: num(c.y, 0), zoom: num(c.zoom, 1, 0.02, 8) } : null;
   const view = typeof json.view === 'string' && byId.has(json.view) ? json.view : null;
-  return { title: json.title == null ? null : str(json.title, 300), camera, view, fileDirty: !!json.fileDirty, nodes, edges, flows };
+  return { camera, view, nodes, edges, flows };
 }
 
 /** Space between stacked layers. */

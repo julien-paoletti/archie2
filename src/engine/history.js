@@ -78,4 +78,16 @@ export class History extends Emitter {
     this.redoStack.length = 0;
     this.emit('change');
   }
+
+  /**
+   * Put these stacks in place (none: empty ones) and hand back the ones in use. For a
+   * document whose content is switched (pages), so each keeps its own undo history.
+   */
+  swap({ undoStack = [], redoStack = [] } = {}) {
+    const old = { undoStack: this.undoStack, redoStack: this.redoStack };
+    this.undoStack = undoStack;
+    this.redoStack = redoStack;
+    this.emit('change');
+    return old;
+  }
 }

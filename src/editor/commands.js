@@ -96,6 +96,14 @@ export function createCommands(ed) {
     { id: 'view.open', title: 'Open module as a view', group: 'View', keys: ['o'], run: () => ed.openView(ed.singleSelected()), enabled: () => ed.canOpenView(ed.singleSelected()) },
     { id: 'view.up', title: 'Go up a level', group: 'View', run: () => ed.viewUp(), enabled: () => ed.viewRoot != null },
     { id: 'view.overview', title: 'Show the whole diagram', group: 'View', run: () => ed.openView(null), enabled: () => ed.viewRoot != null },
+    // Pages (tabs). Moving between them is not an edit: it also works while presenting.
+    { id: 'page.add', title: 'New page', group: 'Pages', run: () => ed.pages.add() },
+    { id: 'page.next', title: 'Next page', group: 'Pages', keys: ['pagedown'], readOnly: true, run: () => ed.pages.step(1), enabled: () => ed.pages.canStep(1) },
+    { id: 'page.previous', title: 'Previous page', group: 'Pages', keys: ['pageup'], readOnly: true, run: () => ed.pages.step(-1), enabled: () => ed.pages.canStep(-1) },
+    { id: 'page.rename', title: 'Rename page', group: 'Pages', run: () => ed.emit('rename-page', ed.pages.current) },
+    { id: 'page.duplicate', title: 'Duplicate page', group: 'Pages', run: () => ed.pages.duplicate() },
+    { id: 'page.delete', title: 'Delete page', group: 'Pages', run: () => ed.pages.remove(), enabled: () => ed.pages.count > 1 },
+
     { id: 'view.fit', title: 'Zoom to fit', group: 'View', keys: ['shift+1'], run: () => ed.fitView() },
     { id: 'view.fitSelection', title: 'Zoom to selection', group: 'View', keys: ['shift+2'], run: () => ed.zoomToSelection(), enabled: hasAny },
     { id: 'view.actual', title: 'Zoom to 100%', group: 'View', keys: ['shift+0'], run: () => ed.zoomTo(1) },
