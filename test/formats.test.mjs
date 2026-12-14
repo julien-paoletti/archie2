@@ -120,6 +120,16 @@ test('PlantUML export: elements, groups, arrows', () => {
   assert.ok(balanced(p));
 });
 
+test('a job carries its schedule through loading and into the exports', async () => {
+  const { sanitizeDiagram } = await import('../src/engine/schema.js');
+  const doc = new DiagramDocument(architectureSchema);
+  doc.load(sanitizeDiagram({ nodes: [{ id: 'j', type: 'job', label: 'Nightly export', data: { tech: '0 2 * * *' } }], edges: [] }, architectureSchema));
+  assert.equal(doc.nodes.get('j').type, 'job');
+  assert.match(toPlantUML(doc), /component "Nightly export\\n<size:10>0 2 \* \* \*<\/size>" as nightly_export\n/);
+  assert.match(toStructurizr(doc), /softwareSystem "Nightly export"[^}]*tags "Job"/);
+  assert.match(toMarkdown(doc), /Nightly export.*Job.*0 2/s);
+});
+
 test('Structurizr export: C4 mapping, relationships, views', () => {
   const doc = sample();
   doc.addNode({ id: 'q', type: 'service', label: 'Says "hi"', parent: 'platform' });

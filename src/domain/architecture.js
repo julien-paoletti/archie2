@@ -14,6 +14,7 @@ export const icons = {
   container: 'M3 12h6v6H3z M9 12h6v6H9z M15 12h6v6h-6z M6 6h6v6H6z M12 6h6v6h-6z',
   firewall: 'M3 3h18v18H3z M3 9h18 M3 15h18 M8 3v6 M16 3v6 M12 9v6 M8 15v6 M16 15v6',
   bus: 'M3 15h18 M6 15V9 M12 15V6 M18 15v-4 M4.5 9h3 M10.5 6h3 M16.5 11h3',
+  job: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z M12 7.5V12l3 2',
   database: 'M4 6c0-1.7 3.6-3 8-3s8 1.3 8 3-3.6 3-8 3-8-1.3-8-3z M4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6 M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3',
   queue: 'M3 7h18v10H3z M8 7v10 M13 7v10 M18 7v10',
   document: 'M5 3h14v15.5c-2.3-1.6-4.7-1.6-7 0s-4.7 1.6-7 0z M8.5 8h7 M8.5 12h4.5',
@@ -58,6 +59,10 @@ export const architectureSchema = {
     application: { label: 'Application', w: 200, h: 72, color: '#c026d3', icon: 'application', dock: 'software', hint: 'A program users or systems run' },
     cli: { label: 'CLI', w: 200, h: 72, color: '#8b5cf6', icon: 'cli', shortcut: '6', dock: 'software', hint: 'A command-line tool', techPlaceholder: 'e.g. Go · Cobra, Python · Click' },
     service: { label: 'Service', w: 200, h: 72, color: '#14b8a6', icon: 'service', shortcut: '3', dock: 'software', hint: 'A deployable unit' },
+    job: {
+      label: 'Job', w: 200, h: 72, color: '#a16207', icon: 'job', dock: 'software',
+      hint: 'A scheduled or batch job', techLabel: 'Schedule', techPlaceholder: 'e.g. 0 2 * * *, every 5 min, on demand',
+    },
     database: { label: 'Database', w: 160, h: 96, color: '#f59e0b', icon: 'database', shape: 'cylinder', shortcut: '4', dock: 'software', hint: 'Persistent storage' },
     document: {
       label: 'Document', w: 200, h: 72, color: '#65a30d', icon: 'document', shape: 'document', dock: 'software',

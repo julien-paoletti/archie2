@@ -173,10 +173,6 @@ kbd {
   position: absolute; left: 12px; top: max(70px, calc(50% - var(--dock-h, 400px) / 2));
   display: flex; flex-direction: column; gap: 1px; padding: 5px;
 }
-/* The dock has many shapes: compact it on shorter screens rather than scroll (which would clip tooltips). */
-@media (max-height: 900px) { .dock-item { width: 34px; height: 34px; } .dock-item .ico { width: 19px; height: 19px; } }
-@media (max-height: 800px) { .dock-item { width: 30px; height: 30px; } .dock-item .ico { width: 17px; height: 17px; } .dock .sep.h { margin: 3px auto; } }
-@media (max-height: 720px) { .dock-item { width: 26px; height: 26px; } .dock-item .ico { width: 15px; height: 15px; } .dock .sep.h { margin: 2px auto; } }
 .dock-item {
   position: relative; flex: none; display: grid; place-items: center; width: 38px; height: 38px;
   border: 0; border-radius: 10px; background: transparent; color: var(--c);
@@ -185,6 +181,11 @@ kbd {
 }
 .dock-item:hover { background: color-mix(in srgb, var(--c) 14%, transparent); transform: scale(1.08); }
 .dock-item:active { cursor: grabbing; transform: scale(0.95); }
+/* The dock has many shapes: compact it on shorter screens rather than scroll (which would clip tooltips). */
+@media (max-height: 940px) { .dock-item { width: 34px; height: 34px; } .dock-item .ico { width: 19px; height: 19px; } }
+@media (max-height: 855px) { .dock-item { width: 30px; height: 30px; } .dock-item .ico { width: 17px; height: 17px; } .dock .sep.h { margin: 3px auto; } }
+@media (max-height: 765px) { .dock-item { width: 26px; height: 26px; } .dock-item .ico { width: 15px; height: 15px; } .dock .sep.h { margin: 2px auto; } }
+@media (max-height: 675px) { .dock-item { width: 22px; height: 22px; border-radius: 7px; } .dock-item .ico { width: 14px; height: 14px; } }
 .drag-ghost {
   position: fixed; top: -100px; left: -300px;
   display: flex; align-items: center; gap: 8px; padding: 10px 14px;
