@@ -211,6 +211,7 @@ The `boundary` type uses this for trust boundaries and network zones:
 - Variants with `markCrossings` (trust boundaries) get a marker where links cross their border.
 - The inspector lists the boundaries a link crosses and the links crossing a boundary.
 - "Wrap in …" commands are generated per variant: <kbd>B</kbd> wraps in the first variant and <kbd>Shift+B</kbd> in the second.
+- "Wrap in layer" (<kbd>Shift+G</kbd>) is `group()` with the layer type. Layers stack rather than nest, so the new layer is a sibling of the layer its contents came from, and takes its place in the stack over or under it (which widens to hold it).
 
 The `layer` type (`layer: true`, `shape: 'layer'`) is a container drawn as a band, for layered architectures:
 

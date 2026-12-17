@@ -345,6 +345,7 @@ export function createInspector(editor, app, root, { icons, palette }) {
 
   const wrap = [...editor.commands.values()].find((c) => c.id.startsWith('arrange.wrap.'));
   const outline = [...editor.commands.values()].find((c) => c.id.startsWith('arrange.outline.'));
+  const layerWrap = editor.commands.get('arrange.layer');
   const multiView = (nodes, edges) => {
     const top = editor.topLevel(nodes);
     const alignBtn = (icon, label, run) => h('button', { type: 'button', class: 'btn', 'data-tip': label, disabled: top.length < 2, onclick: run }, svg(ui[icon]));
@@ -370,6 +371,7 @@ export function createInspector(editor, app, root, { icons, palette }) {
         nodes.length && action('group', 'Group into module', () => editor.group(), 'mod+g'),
         nodes.length && wrap && action('boundary', wrap.title, () => wrap.run(), 'b'),
         nodes.length && outline && action('boundary', outline.title, () => outline.run(), 'alt+b'),
+        layerWrap?.enabled() && action('layers', layerWrap.title, () => layerWrap.run(), 'shift+g'),
         editor.canFitToContent(nodes) && action('fitContent', 'Fit to content', () => editor.fitToContent(nodes), 'f'),
         nodes.length && action('layout', 'Auto layout', () => editor.autoLayout(), 'l'),
         nodes.length && action('copy', 'Duplicate', () => editor.duplicate(), 'mod+d'),

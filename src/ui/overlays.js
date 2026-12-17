@@ -131,6 +131,7 @@ export function createContextMenu(editor, app, { icons }) {
         '-',
         cmd('arrange.group', 'group'),
         ...[...editor.commands.keys()].filter((id) => id.startsWith('arrange.wrap.') || id.startsWith('arrange.outline.')).map((id) => cmd(id, 'boundary')),
+        cmd('arrange.layer', 'layers'),
         cmd('arrange.ungroup', 'ungroup'),
         cmd('arrange.layout', 'layout', { label: editor.selectedNodeIds().some((id) => editor.doc.isContainer(id)) ? 'Layout contents' : null }),
         cmd('arrange.fit', 'fitContent'),

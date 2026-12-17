@@ -1455,7 +1455,11 @@ export class Editor extends Emitter {
     if (!ids.length) return;
     const ins = this.insets({ type });
     const parents = new Set(ids.map((id) => this.doc.nodes.get(id).parent ?? null));
-    const parent = parents.size === 1 ? [...parents][0] : null;
+    let parent = parents.size === 1 ? [...parents][0] : null;
+    // Layers stack rather than nest: part of a layer wrapped in a layer becomes the next one down.
+    const isLayer = (n) => !!this.schema.nodeTypes[n?.type]?.layer;
+    const from = isLayer({ type }) && isLayer(this.doc.nodes.get(parent)) ? this.doc.nodes.get(parent) : null;
+    if (from) parent = from.parent ?? null;
     const b = this.doc.bounds(ids);
     let box;
     this.doc.transact('Group', () => {
@@ -1464,10 +1468,37 @@ export class Editor extends Emitter {
         x: b.x - ins.left, y: b.y - ins.top, w: b.w + ins.left + ins.right, h: b.h + ins.top + ins.bottom,
       });
       for (const id of ids) this.doc.update(id, { parent: box.id });
-      this.fitContainers([box.id]);
+      const stack = isLayer(box) ? this.#joinStack(box.id, from) : [];
+      this.fitContainers([box.id, ...stack]);
     }, { animate: true });
     this.setSelection([box.id]);
     this.editLabel(box.id);
+  }
+
+  /**
+   * A layer was just wrapped around some elements: if a stack of layers stands over or under
+   * it, it takes its place in that stack (after `after`, the layer its contents came from),
+   * and the stack widens to hold it. Returns the ids of the layers of that stack.
+   */
+  #joinStack(id, after = null) {
+    const n = this.doc.nodes.get(id), hidden = this.doc.hidden();
+    const beside = this.doc.children(n.parent ?? null).filter((s) => s.id !== id && this.schema.nodeTypes[s.type]?.layer
+      && !hidden.has(s.id) && s.x < n.x + n.w && s.x + s.w > n.x);
+    if (!beside.length) return [];
+    const away = (s) => Math.max(s.y - n.y - n.h, n.y - s.y - s.h, 0);
+    const near = after ?? beside.reduce((a, c) => (away(c) < away(a) ? c : a));
+    const stack = [near.id, ...this.stackedWith(near.id).map((f) => f.id)].map((s) => this.doc.nodes.get(s));
+    const mid = (l) => (l === n ? (after ? after.y + after.h / 2 + 0.5 : n.y + n.h / 2) : l.y + l.h / 2);
+    const order = [n, ...stack].map((l) => ({ l, at: mid(l) })).sort((a, c) => a.at - c.at).map((o) => o.l);
+    const x = Math.min(...order.map((l) => l.x)), w = Math.max(...order.map((l) => l.x + l.w)) - x;
+    let y = Math.min(...order.map((l) => l.y));
+    for (const l of order) {
+      const h = l.h;
+      this.moveNodes([l.id], 0, y - l.y);
+      if (l.x !== x || l.w !== w) this.doc.update(l.id, { x, w });
+      y += h + LAYER_GAP;
+    }
+    return stack.map((l) => l.id);
   }
 
   ungroup() {

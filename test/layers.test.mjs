@@ -165,3 +165,40 @@ test('layers survive a round trip through sanitizeDiagram', () => {
   const clean = sanitizeDiagram(JSON.parse(JSON.stringify(doc.toJSON())), architectureSchema);
   assert.deepEqual(clean.nodes.filter((n) => n.type === 'layer').map((n) => n.label), ['Presentation', 'Business', 'Persistence']);
 });
+
+test('wrapping elements in a layer puts the new layer into the stack over or under it', async () => {
+  const ed = await editor();
+  ed.doc.transact('setup', () => {
+    ed.doc.addNode({ id: 'cdn', type: 'service', label: 'CDN', x: 100, y: 700 });
+    ed.doc.addNode({ id: 'far', type: 'service', label: 'Far', x: 640, y: 700 });
+  }, { history: false });
+  ed.setSelection(['cdn', 'far']);
+  ed.run('arrange.layer');
+  const box = ed.doc.nodes.get(ed.doc.nodes.get('cdn').parent);
+  assert.equal(box.type, 'layer');
+  assert.equal(ed.doc.nodes.get('far').parent, box.id);
+  assert.equal(box.y, rect(ed, 'data').y + rect(ed, 'data').h + LAYER_GAP, 'flush under the stack');
+  const far = ed.doc.nodes.get('far');
+  assert.ok(box.x + box.w >= far.x + far.w, 'wide enough for its contents');
+  for (const id of ['ui', 'biz', 'data']) assert.deepEqual([rect(ed, id).x, rect(ed, id).w], [box.x, box.w], 'the stack takes its width');
+  ed.undo();
+  assert.equal(ed.doc.nodes.get('cdn').parent ?? null, null, 'one undo step');
+  assert.equal(rect(ed, 'ui').w, 600);
+});
+
+test('part of a layer wrapped in a layer becomes the next layer down, and layers are never wrapped', async () => {
+  const ed = await editor();
+  ed.setSelection(['core']);
+  ed.run('arrange.layer');
+  const box = ed.doc.nodes.get(ed.doc.nodes.get('core').parent);
+  assert.equal(box.type, 'layer');
+  assert.equal(box.parent ?? null, null, 'layers stack, they do not nest');
+  assert.equal(box.y, rect(ed, 'biz').y + rect(ed, 'biz').h + LAYER_GAP, 'right under the layer it came from');
+  assert.equal(rect(ed, 'data').y, box.y + box.h + LAYER_GAP, 'the layers below make room');
+  assert.deepEqual([box.x, box.w], [0, 600]);
+  const core = ed.doc.nodes.get('core'), orders = ed.doc.nodes.get('orders');
+  assert.ok(core.y > box.y && core.y + core.h < box.y + box.h, 'its contents came along');
+  assert.ok(orders.y > core.y, 'and theirs');
+  ed.setSelection(['ui', 'web']);
+  assert.equal(ed.commands.get('arrange.layer').enabled(), false);
+});

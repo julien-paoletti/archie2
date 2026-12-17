@@ -58,6 +58,7 @@ export function createCommands(ed) {
     },
     { id: 'arrange.group', title: 'Group into module', group: 'Arrange', keys: ['mod+g'], run: () => ed.group(), enabled: hasNodes },
     ...boundaryCommands(ed, hasNodes),
+    ...layerCommands(ed),
     { id: 'arrange.ungroup', title: 'Ungroup', group: 'Arrange', keys: ['mod+shift+g'], run: () => ed.ungroup(), enabled: () => ed.selectedNodeIds().some((id) => ed.doc.isContainer(id)) },
     {
       id: 'arrange.collapse', title: 'Collapse / expand module', group: 'Arrange', keys: ['c'],
@@ -125,6 +126,21 @@ export function createCommands(ed) {
     });
   }
   return cmds;
+}
+
+/** "Wrap in layer", if the schema has a layer type. Layers stack, so one is never wrapped in another. */
+function layerCommands(ed) {
+  const type = Object.keys(ed.schema.nodeTypes).find((k) => ed.schema.nodeTypes[k].layer);
+  if (!type) return [];
+  const nodes = () => ed.selectedNodeIds().map((id) => ed.doc.nodes.get(id));
+  return [{
+    id: 'arrange.layer',
+    title: 'Wrap in ' + ed.schema.nodeTypes[type].label.toLowerCase(),
+    group: 'Arrange',
+    keys: ['shift+g'],
+    run: () => ed.group(type),
+    enabled: () => nodes().length > 0 && !nodes().some((n) => ed.schema.nodeTypes[n.type]?.layer),
+  }];
 }
 
 /** "Wrap in …" commands for each variant of the schema's boundary type, if it has one. */
