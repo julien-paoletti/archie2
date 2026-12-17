@@ -1,5 +1,5 @@
 import { overlaps, polylineCrossesRect } from '../engine/geometry.js';
-import { BORDER_WIDTHS, boundariesCrossed, busMembers, resolveType } from '../engine/schema.js';
+import { BORDER_WIDTHS, COLLAPSE_ANCHORS, boundariesCrossed, busMembers, resolveType } from '../engine/schema.js';
 import { h, isEditable, kbd, linkKindIcon, popover, svg, ui } from './dom.js';
 import { linkName, safeUrl, splitLinks } from './urls.js';
 
@@ -163,6 +163,34 @@ export function createInspector(editor, app, root, { icons, palette }) {
       (v) => editor.setStyle(boxes().map((x) => x.id), { borderWidth: v }), { labels: true }));
   };
 
+  /**
+   * Where a module's card sits when it is collapsed: nine spots of the box it folds from.
+   * That spot stays put when it folds and unfolds, and neighbours close in around it.
+   */
+  const collapseField = (ids) => {
+    const boxes = () => ids.map((id) => doc.nodes.get(id)).filter((x) => x && doc.isContainer(x) && !editor.showsAsCard(x.id));
+    if (!boxes().length) return null;
+    const name = (a) => a.replace('-', ' ');
+    const common = () => {
+      const values = new Set(boxes().map((x) => x.style?.collapseTo ?? COLLAPSE_ANCHORS[0]));
+      return values.size === 1 ? [...values][0] : undefined;
+    };
+    const label = h('span', { class: 'anchor-label' });
+    const spots = COLLAPSE_ANCHORS.map((a, i) => h('button', {
+      type: 'button', class: 'anchor-spot', 'aria-label': 'Collapse to the ' + name(a),
+      onclick: () => editor.setStyle(boxes().map((x) => x.id), { collapseTo: i ? a : null }),
+      onpointerenter: () => (label.textContent = name(a)), onpointerleave: () => sync(),
+    }));
+    const sync = () => {
+      const cur = common();
+      spots.forEach((b, i) => b.classList.toggle('on', COLLAPSE_ANCHORS[i] === cur));
+      label.textContent = cur ? name(cur) : 'mixed';
+    };
+    sync();
+    refreshers.push(sync);
+    return section('Collapses to', h('div', { class: 'anchor' }, h('div', { class: 'anchor-grid' }, ...spots), label));
+  };
+
   /** Legend: just its title; the content follows the diagram. */
   const legendView = (n) => [
     section(null, typePicker(n)),
@@ -223,6 +251,7 @@ export function createInspector(editor, app, root, { icons, palette }) {
       ),
       section('Color', swatches([n.id], () => get()?.style?.color)),
       borderField([n.id]),
+      collapseField([n.id]),
       section('Geometry', h('div', { class: 'grid4' },
         row('X', number(() => get().x, (v) => editor.doc.transact('Move', () => doc.moveBy([n.id], v - get().x, 0)))),
         row('Y', number(() => get().y, (v) => editor.doc.transact('Move', () => doc.moveBy([n.id], 0, v - get().y)))),
@@ -336,6 +365,7 @@ export function createInspector(editor, app, root, { icons, palette }) {
       )),
       nodes.length && section('Color', swatches([...nodes, ...edges], () => null)),
       nodes.length && borderField(nodes),
+      nodes.length && collapseField(nodes),
       section(null, h('div', { class: 'actions' },
         nodes.length && action('group', 'Group into module', () => editor.group(), 'mod+g'),
         nodes.length && wrap && action('boundary', wrap.title, () => wrap.run(), 'b'),

@@ -373,6 +373,18 @@ kbd {
 .end:hover { border-color: var(--accent); color: var(--accent); }
 .multi-title { font-size: 14px; }
 .multi-title span { color: var(--muted); }
+.anchor { display: flex; align-items: center; gap: 12px; }
+.anchor-grid { display: grid; grid-template-columns: repeat(3, 20px); gap: 2px; padding: 3px; border-radius: 9px; background: var(--field); }
+.anchor-spot { position: relative; width: 20px; height: 20px; padding: 0; border: 0; border-radius: 6px; background: transparent; cursor: pointer; }
+.anchor-spot::before {
+  content: ""; position: absolute; inset: 7px; border-radius: 50%; background: var(--subtle);
+  transition: inset 0.16s var(--spring), background-color 0.14s, border-radius 0.16s;
+}
+.anchor-spot:hover::before { background: var(--text); }
+.anchor-spot.on::before { inset: 4px; border-radius: 4px; background: var(--accent); }
+.anchor-spot:focus-visible { outline: 2px solid var(--accent); }
+.anchor-label { color: var(--muted); font-weight: 500; }
+.anchor-label::first-letter { text-transform: uppercase; }
 .align-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 2px; }
 .stats { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; }
 .stat { display: flex; flex-direction: column; padding: 8px 10px; border-radius: 9px; background: var(--field); }

@@ -274,6 +274,44 @@ test('editor: collapse/expand shifts neighbours like an accordion and undoes in 
   assert.equal(ed.doc.getNode('a').x, 20, 'contents untouched while collapsed');
 });
 
+test('editor: a module collapses to the spot it is set to, and opens back from it', async () => {
+  const { Editor } = await import('../src/editor/editor.js');
+  const { sanitizeDiagram } = await import('../src/engine/schema.js');
+  const ed = new Editor({ schema: { ...schema, groupType: 'group', edgeTypes: {} } });
+  ed.doc.addNode({ id: 'g', type: 'group', x: 400, y: 300, w: 400, h: 276 });
+  ed.doc.addNode({ id: 'a', parent: 'g', x: 420, y: 360 });
+  ed.doc.addNode({ id: 'l', x: 200, y: 300 });
+  ed.doc.addNode({ id: 'r', x: 840, y: 300 });
+  ed.doc.addNode({ id: 't', x: 400, y: 180 });
+  ed.doc.addNode({ id: 'b', x: 400, y: 620 });
+  const at = (id) => [ed.doc.getNode(id).x, ed.doc.getNode(id).y];
+  const start = Object.fromEntries(['g', 'a', 'l', 'r', 't', 'b'].map((id) => [id, at(id)]));
+
+  ed.setStyle(['g'], { collapseTo: 'center' });
+  ed.toggleCollapse(['g'], true);
+  const g = ed.doc.getNode('g');
+  assert.deepEqual([g.x + g.w / 2, g.y + g.h / 2], [600, 438], 'the card sits at the centre of the box');
+  assert.deepEqual(at('a'), start.a, 'contents stay where they are');
+  const dx = (400 - g.w) / 2, dy = (276 - g.h) / 2;
+  assert.deepEqual([at('l'), at('r'), at('t'), at('b')], [[200 + dx, 300], [840 - dx, 300], [400, 180 + dy], [400, 620 - dy]], 'neighbours close in from every side');
+  const saved = sanitizeDiagram(JSON.parse(JSON.stringify(ed.toJSON())), ed.schema).nodes.find((n) => n.id === 'g');
+  assert.deepEqual([saved.style.collapseTo, saved.expanded], ['center', { w: 400, h: 276, dx, dy }], 'and it survives saving');
+  ed.toggleCollapse(['g'], false);
+  for (const id of Object.keys(start)) assert.deepEqual(at(id), start[id], id + ' is back');
+
+  // Changed while collapsed: the card stays, and the box opens from the new spot, contents along.
+  ed.setStyle(['g'], { collapseTo: 'bottom-right' });
+  ed.toggleCollapse(['g'], true);
+  assert.deepEqual([g.x + g.w, g.y + g.h], [800, 576]);
+  assert.deepEqual([at('l'), at('t')], [[600 - g.w, 300], [400, 180 + 276 - g.h]]);
+  const card = at('g');
+  ed.setStyle(['g'], { collapseTo: null });
+  assert.deepEqual(at('g'), card);
+  ed.toggleCollapse(['g'], false);
+  assert.deepEqual(at('g'), card, 'opens from its top left corner');
+  assert.deepEqual([at('a')[0] - at('g')[0], at('a')[1] - at('g')[1]], [20, 60], 'contents keep their place in the box');
+});
+
 test('dragging a vertical link past the nodes turns it into a side bracket', async () => {
   const { Editor } = await import('../src/editor/editor.js');
   const { SegmentGesture } = await import('../src/editor/gestures.js');

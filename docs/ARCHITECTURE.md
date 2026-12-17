@@ -37,7 +37,7 @@ The engine and the editor never touch the DOM. They run in Node, which is why `n
 ### Data model
 
 ```js
-node = { id, type, parent, x, y, w, h, label, data: {}, style: {}, z, collapsed?, expanded?: { w, h } }
+node = { id, type, parent, x, y, w, h, label, data: {}, style: {}, z, collapsed?, expanded?: { w, h, dx?, dy? } }
 edge = { id, type, source, target, label, data: {}, style: { routing?, points?, labelT?, color?, sourcePort?, targetPort? } }
 flow = { id, name, steps: [{ edge, label, reverse? }] }   // a request scenario over links
 ```
@@ -53,7 +53,8 @@ flow = { id, name, steps: [{ edge, label, reverse? }] }   // a request scenario 
 - `edge.data.tech` is a link's protocol, drawn under its label in monospace (the tag is two lines when both are set).
 - `edge.style.points` holds a hand-made route: bends for orthogonal links, waypoints for straight and curved ones. `labelT` (0–1) is the label's position along the path.
 - `edge.style.sourcePort` / `targetPort` pin an end on its element's border: `{ side, t }`, a side and a fraction (0–1) along it from the left or top. Being relative, a pin follows moves and resizes.
-- A collapsed container keeps its contents, which stay in the tree and still move with it, but hides them. `expanded` remembers the size to restore.
+- A collapsed container keeps its contents, which stay in the tree and still move with it, but hides them. `expanded` remembers the size to restore, and how far the card moved from the box's corner (`dx`, `dy`).
+- `node.style.collapseTo` is where a module's card sits in the box it folds from: one of `COLLAPSE_ANCHORS` (absent: top left). `collapseAnchor(node)` gives it as fractions of the box.
 - `doc.hidden()` answers "is this node off screen" (inside a collapsed module, or outside the open view). `doc.visibleAncestor(id)` answers "what stands in for it"; collapsing above an open view doesn't count.
 
 ### Transactions and patches
@@ -153,7 +154,7 @@ Unconnected siblings stack like a rank. Directions are `LR` and `TB`. On a 2,000
   - `Waypoint`: insert or move a waypoint on a straight or curved link.
   - `Label`: slide a link label along its path, magnetic at the middle.
 - **Fit to content** (`fitToContent`) resizes containers to their children's bounds plus the standard padding, deepest first, in one animated undo step. Double-clicking a resize handle triggers it.
-- **Collapse/expand** behaves like an accordion: siblings entirely to the right or below shift by the size change, so expanding never overlaps neighbours. Auto layout treats a collapsed module as one node and leaves its contents alone.
+- **Collapse/expand** behaves like an accordion: siblings entirely on one side shift by as much as that side moved, so expanding never overlaps neighbours. The anchor (`style.collapseTo`) is the point that stays put: with the top left corner only the right and bottom sides move, with the centre all four do. Only the card moves when folding, not the contents; if the anchor changes while collapsed, the box opens from the card's new spot and the contents are brought along. Auto layout treats a collapsed module as one node and leaves its contents alone.
 - **Commands** (`commands.js`): one registry drives keyboard shortcuts, the command palette, menus and the help sheet. Digits map by physical key (`code`) and letters by character (`key`), so shortcuts work on AZERTY and other layouts.
 - **Camera** (`camera.js`): an infinite canvas. Animated transitions interpolate zoom in log space. `insets` keep "fit" framing clear of floating panels.
 - **Modes and views** (view state, never in the document's history). Each lives in its own module with its own state (`focus.js`, `views.js`, `flows.js`); `Editor` delegates to them, so callers use `editor.openView(...)`, `editor.flow`, `editor.focusDeps`:

@@ -28,9 +28,19 @@ const points = (v) => {
 };
 /** Border widths an element can choose (absent: the shape's own). */
 export const BORDER_WIDTHS = [2, 3, 4];
+/**
+ * Where a collapsed module's card sits in the box it folds from, and so which point stays
+ * put when it folds and unfolds: `style.collapseTo` (absent: the top left corner).
+ */
+export const COLLAPSE_ANCHORS = ['top-left', 'top', 'top-right', 'left', 'center', 'right', 'bottom-left', 'bottom', 'bottom-right'];
+/** The anchor as fractions of the box: { x, y }, each 0, 0.5 or 1. */
+export function collapseAnchor(node) {
+  const i = Math.max(0, COLLAPSE_ANCHORS.indexOf(node?.style?.collapseTo));
+  return { x: (i % 3) / 2, y: Math.floor(i / 3) / 2 };
+}
 const NODE_STYLE = {
   color, textSize: oneOf('sm', 'lg', 'xl'), align: oneOf('center', 'right'), autoWidth: oneOf(false),
-  borderWidth: oneOf(...BORDER_WIDTHS),
+  borderWidth: oneOf(...BORDER_WIDTHS), collapseTo: oneOf(...COLLAPSE_ANCHORS.slice(1)),
 };
 /** A link end pinned on its element's border: a side, and how far along it (0–1). */
 const port = (v) => {
@@ -103,7 +113,7 @@ function sanitizePage(json, schema) {
       x: num(raw.x, 0), y: num(raw.y, 0), w: num(raw.w, t.w ?? 160, 1), h: num(raw.h, t.h ?? 80, 1),
       label: str(raw.label), data: fields(raw.data, nodeData(t)), style: fields(raw.style, NODE_STYLE),
       ...(Number.isFinite(raw.z) ? { z: raw.z } : {}),
-      ...(raw.collapsed ? { collapsed: true, expanded: raw.expanded && Number.isFinite(raw.expanded.w) ? { w: num(raw.expanded.w, 160, 1), h: num(raw.expanded.h, 80, 1) } : null } : {}),
+      ...(raw.collapsed ? { collapsed: true, expanded: raw.expanded && Number.isFinite(raw.expanded.w) ? { w: num(raw.expanded.w, 160, 1), h: num(raw.expanded.h, 80, 1), ...(raw.expanded.dx || raw.expanded.dy ? { dx: num(raw.expanded.dx, 0), dy: num(raw.expanded.dy, 0) } : {}) } : null } : {}),
     });
   }
   // Parents must exist, and following them must never come back round.

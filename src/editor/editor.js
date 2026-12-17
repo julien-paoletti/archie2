@@ -19,7 +19,7 @@ import { DependencyFocus } from './focus.js';
 import { Flows } from './flows.js';
 import { Views } from './views.js';
 import { Pages } from './pages.js';
-import { LAYER_GAP, busMembers, containerInsets, isOverlay, layerStack, resolveType, showsAsCard } from '../engine/schema.js';
+import { LAYER_GAP, busMembers, collapseAnchor, containerInsets, isOverlay, layerStack, resolveType, showsAsCard } from '../engine/schema.js';
 
 const DRAG_THRESHOLD = 4;
 // Pressing a link's body and dragging reshapes it, so a click that wobbles a few pixels
@@ -1216,6 +1216,8 @@ export class Editor extends Emitter {
   /**
    * Collapse or expand modules. Collapsed modules shrink to a card, hide their contents and
    * stand in for them as link endpoints. `collapse` forces a direction, otherwise each toggles.
+   * The card sits where the module's `style.collapseTo` says (top left, centre, ...): that
+   * point of the box stays put, both ways.
    */
   toggleCollapse(ids = this.selectedNodeIds(), collapse) {
     const boxes = ids.map((id) => this.doc.nodes.get(id)).filter((n) => n && this.doc.isContainer(n) && !showsAsCard(this.doc, n));
@@ -1228,12 +1230,22 @@ export class Editor extends Emitter {
         const target = collapse ?? !n.collapsed;
         if (target === !!n.collapsed) continue;
         const old = { x: n.x, y: n.y, w: n.w, h: n.h };
+        const at = collapseAnchor(n);
         if (target) {
           // A layer stays a band: it keeps its width, in step with its stack.
-          this.doc.update(n.id, { collapsed: true, expanded: { w: n.w, h: n.h }, w: layer(n) ? n.w : Math.round(Math.min(Math.max(n.w, 200), 260)), h: 76 });
+          const w = layer(n) ? n.w : Math.round(Math.min(Math.max(n.w, 200), 260)), h = 76;
+          // Only the card moves; `dx, dy` remember how far, since the contents stay where they are.
+          const dx = Math.round(at.x * (n.w - w)), dy = Math.round(at.y * (n.h - h));
+          this.doc.update(n.id, { collapsed: true, expanded: { w: n.w, h: n.h, ...(dx || dy ? { dx, dy } : {}) }, x: n.x + dx, y: n.y + dy, w, h });
         } else {
           const ex = n.expanded ?? this.schema.nodeTypes[n.type];
-          this.doc.update(n.id, { collapsed: false, expanded: null, w: layer(n) ? n.w : ex.w, h: ex.h });
+          const w = layer(n) ? n.w : ex.w;
+          const x = n.x - Math.round(at.x * (w - n.w)), y = n.y - Math.round(at.y * (ex.h - n.h));
+          // The contents sit where the box was when it folded: bring them along if it opens elsewhere
+          // (the anchor was changed meanwhile).
+          const mx = x - (n.x - (ex.dx ?? 0)), my = y - (n.y - (ex.dy ?? 0));
+          this.doc.update(n.id, { collapsed: false, expanded: null, x, y, w, h: ex.h });
+          if (mx || my) this.moveNodes(this.doc.children(n.id).map((c) => c.id), mx, my);
           expanding.push(n.id);
         }
         this.#accordion(n, old);
@@ -1343,18 +1355,20 @@ export class Editor extends Emitter {
   }
 
   /**
-   * After a module changes size (collapse/expand), shift the siblings that sit entirely to
-   * its right or below it by the same amount, so expanding never lands on top of neighbours
-   * and collapsing closes the gap.
+   * After a module changes size (collapse/expand), shift the siblings that sit entirely on
+   * one side of it by as much as that side moved, so expanding never lands on top of
+   * neighbours and collapsing closes the gap. Which sides move depends on where the module
+   * collapses to: the right and the bottom for the top left corner, all four for the centre.
    */
   #accordion(n, old) {
-    const dw = n.w - old.w, dh = n.h - old.h;
-    if (!dw && !dh) return;
     const right = old.x + old.w, bottom = old.y + old.h;
+    const moved = { left: n.x - old.x, top: n.y - old.y, right: n.x + n.w - right, bottom: n.y + n.h - bottom };
+    if (!Object.values(moved).some(Boolean)) return;
     for (const s of this.doc.children(n.parent ?? null)) {
       if (s.id === n.id) continue;
-      const dx = s.x >= right - 1 ? dw : 0;
-      const dy = s.y >= bottom - 1 && s.x < right && s.x + s.w > old.x ? dh : 0;
+      const dx = s.x >= right - 1 ? moved.right : s.x + s.w <= old.x + 1 ? moved.left : 0;
+      const across = s.x < right && s.x + s.w > old.x;
+      const dy = !across ? 0 : s.y >= bottom - 1 ? moved.bottom : s.y + s.h <= old.y + 1 ? moved.top : 0;
       if (dx || dy) this.moveNodes([s.id], dx, dy);
     }
   }
