@@ -105,7 +105,7 @@ test('resizing a layer keeps its stack aligned and makes room', async () => {
   for (const id of ['ui', 'biz', 'data']) assert.equal(rect(ed, id).w, right, id);
 });
 
-test('a layer grown by its contents, fitted or collapsed takes its stack along', async () => {
+test('a layer grown by its contents or collapsed takes its stack along; fitting one resizes it alone', async () => {
   const ed = await editor();
   ed.doc.transact('move', () => {
     ed.doc.moveBy(['web'], 500, 0);
@@ -115,18 +115,20 @@ test('a layer grown by its contents, fitted or collapsed takes its stack along',
   assert.ok(w > 600);
   assert.deepEqual(['biz', 'data'].map((id) => rect(ed, id).w), [w, w]);
 
-  ed.fitToContent(['biz']);
-  const ins = ed.insets({ type: 'layer' });
-  assert.equal(rect(ed, 'biz').h, rect(ed, 'core').h + ins.top + ins.bottom, 'fits its height');
   const sides = (id) => [rect(ed, id).x, rect(ed, id).w];
-  assert.deepEqual([sides('ui'), sides('data')], [sides('biz'), sides('biz')], 'the stack stays one block');
-  assert.equal(rect(ed, 'biz').x + rect(ed, 'biz').w, w, 'as wide as its widest contents need');
-  assert.equal(rect(ed, 'data').y - (rect(ed, 'biz').y + rect(ed, 'biz').h), LAYER_GAP, 'the gap below is kept');
-  assert.equal(rect(ed, 'biz').y - (rect(ed, 'ui').y + rect(ed, 'ui').h), LAYER_GAP, 'the gap above is kept');
-
   ed.toggleCollapse(['biz']);
   assert.deepEqual(sides('biz'), sides('ui'), 'a collapsed layer is still a band');
   assert.equal(rect(ed, 'data').y - (rect(ed, 'biz').y + rect(ed, 'biz').h), LAYER_GAP);
+  ed.toggleCollapse(['biz']);
+
+  const size = (id) => ({ x: rect(ed, id).x, w: rect(ed, id).w, h: rect(ed, id).h });
+  const others = [size('ui'), size('data')];
+  ed.fitToContent(['biz']);
+  const ins = ed.insets({ type: 'layer' }), core = rect(ed, 'core');
+  assert.deepEqual(rect(ed, 'biz'), { x: core.x - ins.left, y: core.y - ins.top, w: core.w + ins.left + ins.right, h: core.h + ins.top + ins.bottom }, 'it wraps its own contents');
+  assert.deepEqual([size('ui'), size('data')], others, 'the layers above and below keep their size');
+  assert.equal(rect(ed, 'data').y - (rect(ed, 'biz').y + rect(ed, 'biz').h), LAYER_GAP, 'the gap below is kept');
+  assert.equal(rect(ed, 'biz').y - (rect(ed, 'ui').y + rect(ed, 'ui').h), LAYER_GAP, 'the gap above is kept');
 });
 
 test('a layer dragged within its stack takes the place it is dropped at', async () => {

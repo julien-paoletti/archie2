@@ -1031,16 +1031,17 @@ export class Editor extends Emitter {
 
   /**
    * A layer went from `old` to `next`: the layers that were stacked with it (`followers`, as
-   * they were then) take its new sides, and those above or below shift to keep their gaps.
+   * they were then) take its new sides (unless `sides` is off), and those above or below
+   * shift to keep their gaps.
    */
-  restack(old, next, followers) {
+  restack(old, next, followers, { sides = true } = {}) {
     const bottom = old.y + old.h;
     for (const f of followers) {
       const cur = this.doc.nodes.get(f.id);
       if (!cur) continue;
       const y = f.y + (f.y >= bottom - 1 ? next.y + next.h - bottom : f.y + f.h <= old.y + 1 ? next.y - old.y : 0);
       this.moveNodes([f.id], 0, y - cur.y);
-      if (cur.x !== next.x || cur.w !== next.w) this.doc.update(f.id, { x: next.x, w: next.w });
+      if (sides && (cur.x !== next.x || cur.w !== next.w)) this.doc.update(f.id, { x: next.x, w: next.w });
     }
   }
 
@@ -1306,14 +1307,12 @@ export class Editor extends Emitter {
       for (const id of targets) {
         const n = this.doc.nodes.get(id), ins = this.insets(n);
         const b = boundsOf(this.doc.children(id));
-        let r = { x: b.x - ins.left, y: b.y - ins.top, w: Math.max(b.w + ins.left + ins.right, 160), h: b.h + ins.top + ins.bottom };
-        // A stacked layer fits its height; the stack's width fits the widest contents in it.
+        const r = { x: b.x - ins.left, y: b.y - ins.top, w: Math.max(b.w + ins.left + ins.right, 160), h: b.h + ins.top + ins.bottom };
+        // Only this layer is fitted: those stacked with it keep their sides, and their gaps.
         const followers = this.stackedWith(id);
-        const span = followers.length ? this.contentSpan([id, ...followers.map((f) => f.id)]) : null;
-        if (span) r = { ...r, x: span.x, w: Math.max(span.r - span.x, 160) };
         const old = { x: n.x, y: n.y, w: n.w, h: n.h };
         this.doc.update(id, r);
-        this.restack(old, r, followers);
+        this.restack(old, r, followers, { sides: false });
       }
       // A bus stretches along its axis to span its members, so every drop is straight.
       for (const id of buses) {
