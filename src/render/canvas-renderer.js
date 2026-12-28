@@ -208,8 +208,12 @@ export class CanvasRenderer {
     return ctx.toSVG(rect.w, rect.h, this.theme.bg);
   }
 
-  /** Render the diagram (or `only` part of it) to a PNG blob (no selection or hover decorations). */
-  async exportPNG({ scale = 2, padding = 56, only = null } = {}) {
+  /**
+   * Render the diagram (or `only` part of it) to an image blob, PNG unless `type` says
+   * otherwise (no selection or hover decorations). A browser that cannot encode `type`
+   * hands back a PNG instead: check the blob's type.
+   */
+  async exportImage({ scale = 2, padding = 56, only = null, type = 'image/png', quality } = {}) {
     const rect = this.#exportRect(padding, only);
     if (!rect) return null;
     scale = Math.min(scale, 16000 / rect.w, 16000 / rect.h);
@@ -231,7 +235,7 @@ export class CanvasRenderer {
       this.#only = null;
       this.dpr = saved.dpr;
     }
-    return new Promise((resolve) => c.toBlob(resolve, 'image/png'));
+    return new Promise((resolve) => c.toBlob(resolve, type, quality));
   }
 
   // ───────────────────────────── animation bookkeeping

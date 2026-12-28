@@ -274,10 +274,26 @@ class App extends Emitter {
   // Exports cover the selection when there is one (see editor.exportScope), else everything shown.
   async exportPNG() {
     const only = editor.exportScope();
-    const blob = await renderer.exportPNG({ scale: 2, only });
+    const blob = await renderer.exportImage({ scale: 2, only });
     if (!blob) return toast('Nothing to export yet', { icon: 'image' });
     download(blob, `${slug(this.exportTitle)}.png`);
     if (only) toast('Exported the selection as PNG', { icon: 'image' });
+  }
+
+  /**
+   * A WebP: a fraction of the PNG's size. Lossy at 0.92 reads the same as the PNG, even
+   * magnified (quality 1 would be lossless, but larger than the PNG).
+   */
+  async exportWebP() {
+    const only = editor.exportScope();
+    const blob = await renderer.exportImage({ scale: 2, only, type: 'image/webp', quality: 0.92 });
+    if (!blob) return toast('Nothing to export yet', { icon: 'image' });
+    // Browsers that cannot encode WebP (older Safari) silently hand back a PNG.
+    if (blob.type !== 'image/webp') {
+      return toast('This browser cannot save WebP images', { icon: 'x', timeout: 5000, action: { label: 'Export PNG', run: () => this.exportPNG() } });
+    }
+    download(blob, `${slug(this.exportTitle)}.webp`);
+    if (only) toast('Exported the selection as WebP', { icon: 'image' });
   }
 
   /** The diagram (or the selection) as a PNG image on the clipboard, ready to paste into a doc or a chat. */
@@ -287,7 +303,7 @@ class App extends Emitter {
       if (!navigator.clipboard?.write || !globalThis.ClipboardItem) throw new Error('this browser cannot copy images');
       const only = editor.exportScope();
       // Hand over the pending blob: Safari only accepts a write started within the key press or click.
-      const png = renderer.exportPNG({ scale: 2, only }).then((blob) => blob ?? Promise.reject(new Error('nothing to copy')));
+      const png = renderer.exportImage({ scale: 2, only }).then((blob) => blob ?? Promise.reject(new Error('nothing to copy')));
       await navigator.clipboard.write([new ClipboardItem({ 'image/png': png })]);
       toast(`Copied ${only ? 'the selection ' : ''}as PNG`, { icon: 'copy' });
     } catch (err) {
@@ -450,6 +466,7 @@ const appCommands = [
   { id: 'file.saveAs', title: 'Save as…', group: 'File', keys: ['mod+shift+s'], run: () => app.saveAs() },
   // `readOnly: true`: also available while presenting or viewing a shared diagram.
   { id: 'file.png', title: 'Export PNG', group: 'File', keys: ['mod+shift+e'], readOnly: true, run: () => app.exportPNG() },
+  { id: 'file.webp', title: 'Export WebP', group: 'File', readOnly: true, run: () => app.exportWebP() },
   { id: 'file.copyPng', title: 'Copy as PNG', group: 'File', keys: ['mod+shift+c'], readOnly: true, run: () => app.copyPNG() },
   { id: 'file.svg', title: 'Export SVG', group: 'File', readOnly: true, run: () => app.exportSVG() },
   ...Object.entries(TEXT_FORMATS).map(([k, f]) => ({ id: 'file.' + k, title: `Export ${f.name}`, group: 'File', readOnly: true, run: () => app.exportText(k) })),
