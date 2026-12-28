@@ -86,7 +86,8 @@ export function createLabelEditor(editor, stage) {
     ta.classList.remove('open');
     if (commit && (field === 'stereotype' || field === 'tech')) {
       const v = ta.value.trim();
-      if (v !== (editor.doc.get(cur)?.data?.[field] ?? '')) editor.commitLabel(cur, v, field);
+      const was = field === 'stereotype' ? editor.typeLabel(cur) : editor.doc.get(cur)?.data?.tech ?? '';
+      if (v !== was) editor.commitLabel(cur, v, field);
     } else if (commit) {
       const o = editor.doc.get(cur);
       const v = ta.value.trim();
@@ -107,8 +108,9 @@ export function createLabelEditor(editor, stage) {
     id = next;
     field = f;
     const o = editor.doc.get(id);
-    ta.value = (field === 'label' ? o?.label : o?.data?.[field]) ?? '';
-    ta.placeholder = field === 'stereotype' ? resolveType(editor.schema, o).label ?? '' : field === 'tech' ? 'Protocol' : '';
+    // The type label starts from what is shown (the type's name by default): emptied, it shows nothing.
+    ta.value = (field === 'label' ? o?.label : field === 'stereotype' ? editor.typeLabel(id) : o?.data?.[field]) ?? '';
+    ta.placeholder = field === 'tech' ? 'Protocol' : '';
     ta.setAttribute('aria-label', { stereotype: 'Type label', tech: 'Protocol' }[field] ?? 'Label');
     ta.classList.add('open');
     place();

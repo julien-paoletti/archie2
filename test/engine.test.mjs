@@ -413,7 +413,26 @@ test('editor: Ctrl+drag drops a copy, toggling Ctrl mid-drag switches copy/move'
   assert.equal(ed.doc.getNode('a').x, 0);
 });
 
-test('editor: type labels replace the type caption, can be cleared, and are suggested', async () => {
+test('editor: an emptied type label shows nothing, and the type name gives the default back', async () => {
+  const { Editor } = await import('../src/editor/editor.js');
+  const { architectureSchema } = await import('../src/domain/architecture.js');
+  const { sanitizeDiagram } = await import('../src/engine/schema.js');
+  const ed = new Editor({ schema: architectureSchema });
+  for (const id of ['a', 'b']) ed.doc.addNode({ id, type: 'service', x: 0, y: 0 });
+  assert.equal(ed.typeLabel('a'), 'Service', 'a new element shows its type name');
+  ed.setStereotype(['a'], ' ');
+  assert.equal(ed.doc.getNode('a').data.stereotype, '', 'emptied, it is kept as empty');
+  assert.equal(ed.typeLabel('a'), '', 'and shows nothing');
+  assert.equal(ed.typeLabel('b'), 'Service', 'the others are left alone');
+  const saved = sanitizeDiagram(JSON.parse(JSON.stringify(ed.toJSON())), ed.schema);
+  assert.equal(saved.nodes.find((n) => n.id === 'a').data.stereotype, '', 'it stays empty once saved');
+  ed.setStereotype(['a'], 'Service');
+  assert.ok(!('stereotype' in ed.doc.getNode('a').data), 'typing the type name gives the default back');
+  ed.undo();
+  assert.equal(ed.typeLabel('a'), '');
+});
+
+test('editor: type labels replace the type caption, and are suggested', async () => {
   const { Editor } = await import('../src/editor/editor.js');
   const ed = new Editor({ schema: { ...schema, edgeTypes: {} } });
   ed.resize(1000, 800);
@@ -425,8 +444,6 @@ test('editor: type labels replace the type caption, can be cleared, and are sugg
   assert.deepEqual(ed.stereotypes(), ['Backend', 'Frontend'], 'most used first');
   ed.undo();
   assert.equal(ed.doc.getNode('c').data.stereotype, undefined);
-  ed.setStereotype(['a'], '');
-  assert.ok(!('stereotype' in ed.doc.getNode('a').data), 'empty goes back to the type name');
   assert.ok(JSON.stringify(ed.toJSON()).includes('"stereotype":"Backend"'), 'saved with the diagram');
 
   // Double-click on the caption edits the type label, elsewhere on the node the name.

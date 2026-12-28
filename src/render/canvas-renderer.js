@@ -526,7 +526,7 @@ export class CanvasRenderer {
         ctx.font = `500 10.5px ${FONT}`;
         const room = maxW - used - 10;
         if (room > 40) {
-          caption = this.#ellipsize(ctx, captionOf(n) || (type.label ?? '').toUpperCase(), room);
+          caption = this.#ellipsize(ctx, captionOf(n, (type.label ?? '').toUpperCase()), room);
           this.#captions.set(n.id, { x: lx + used + 10, y: iy + 1.5, w: room, h: 16, size: 10.5, align: 'left' });
           right = lx + used + 10 + this.#measureText(ctx, caption);
         }
@@ -709,7 +709,7 @@ export class CanvasRenderer {
       const label = this.#ellipsize(ctx, n.label || type.label, Math.max(40, room * 0.6));
       const lw = this.#measureText(ctx, label);
       ctx.font = `500 ${10.5 * f}px ${FONT}`;
-      const caption = lod === 2 ? [n.data?.stereotype || type.label, n.data?.tech].filter(Boolean).join(' · ') : '';
+      const caption = lod === 2 ? [n.data?.stereotype ?? type.label, n.data?.tech].filter(Boolean).join(' · ') : '';
       const cap = caption ? this.#ellipsize(ctx, caption, room - lw - icon - pad * 2 - gap - 8 * f) : '';
       const cw = cap ? this.#measureText(ctx, cap) + 10 * f : 0;
       const x = r.x + 18, y = r.y - h / 2;
@@ -868,8 +868,8 @@ export class CanvasRenderer {
       ctx.font = `500 11px ${FONT}`;
       ctx.fillStyle = th.muted;
       this.#captions.set(n.id, { x: r.x + 58, y: r.y + r.h / 2 + 1, w: maxW, h: 16, size: 11, align: 'left' });
-      const kind = n.data?.stereotype || type.label;
-      if (editing !== 'stereotype') ctx.fillText(this.#ellipsize(ctx, `${count} item${count === 1 ? '' : 's'} · ${kind}`, maxW), r.x + 58, r.y + r.h / 2 + 9);
+      const kind = n.data?.stereotype ?? type.label;
+      if (editing !== 'stereotype') ctx.fillText(this.#ellipsize(ctx, [`${count} item${count === 1 ? '' : 's'}`, kind].filter(Boolean).join(' · '), maxW), r.x + 58, r.y + r.h / 2 + 9);
     }
     this.#toggleButton(ctx, n, color, 1, true);
     this.#statusBadge(ctx, n, r, 44);
@@ -1071,7 +1071,7 @@ export class CanvasRenderer {
       return;
     }
 
-    const caption = lod === 2 ? captionOf(n) || type.label : null;
+    const caption = lod === 2 ? captionOf(n, type.label) : null;
     const chip = lod === 2 && shape !== 'cylinder' && r.w >= 140 && r.h >= 44;
     const left = chip ? r.x + 58 : r.x + 14;
     const maxW = r.x + r.w - 14 - left;
@@ -1281,7 +1281,7 @@ export class CanvasRenderer {
         if (horizontal) this.#captions.set(n.id, { x: cx, y: cy - 8, w: room, h: 16, size: 11, align: 'left' });
         ctx.font = `500 11px ${MONO}`;
         ctx.fillStyle = th.muted;
-        if (editing !== 'stereotype') ctx.fillText(this.#ellipsize(ctx, captionOf(n) || type.label, room), cx, cy + 0.5);
+        if (editing !== 'stereotype') ctx.fillText(this.#ellipsize(ctx, captionOf(n, type.label), room), cx, cy + 0.5);
       }
     }
     ctx.restore();
@@ -2055,9 +2055,12 @@ function borderCrossings(poly, r) {
   return out;
 }
 
-/** Caption under a name: the element's own type label and/or technology, if any. */
-function captionOf(n) {
-  return [n.data?.stereotype, n.data?.tech].filter(Boolean).join(' · ');
+/**
+ * Caption under a name: the element's own type label and/or technology, else `fallback`
+ * (its type's name), unless its type label was emptied on purpose.
+ */
+function captionOf(n, fallback = '') {
+  return [n.data?.stereotype, n.data?.tech].filter(Boolean).join(' · ') || (n.data?.stereotype === '' ? '' : fallback ?? '');
 }
 
 /** The geometry keys of a patch's `before` values. */

@@ -39,15 +39,12 @@ export function createInspector(editor, app, root, { icons, palette }) {
   };
 
   /** "Type label" field: shown under the name instead of the type; suggests labels in use. */
-  const stereotypeField = (ids, fallback) => {
-    const nodes = () => ids.map((id) => doc.nodes.get(id)).filter(Boolean);
-    const common = () => {
-      const values = new Set(nodes().map((n) => n.data?.stereotype ?? ''));
-      return values.size === 1 ? [...values][0] : '';
-    };
-    const mixed = new Set(nodes().map((n) => n.data?.stereotype ?? '')).size > 1;
+  const stereotypeField = (ids) => {
+    // The field holds the label as shown (the type's name by default), so emptying it shows none.
+    const shown = () => new Set(ids.filter((id) => doc.nodes.has(id)).map((id) => editor.typeLabel(id)));
+    const common = () => (shown().size === 1 ? [...shown()][0] : '');
     return row('Type label', text(common, (v, s) => editor.setStereotype(ids, v, s), {
-      placeholder: mixed ? 'Mixed' : fallback, suggestions: editor.stereotypes(),
+      placeholder: shown().size > 1 ? 'Mixed' : 'None', suggestions: editor.stereotypes(),
     }));
   };
 
@@ -239,7 +236,7 @@ export function createInspector(editor, app, root, { icons, palette }) {
       get()?.data?.borderOnly ? h('p', { class: 'muted small', style: { marginTop: '8px' } }, 'Surrounds without containing: links crossing the outline are marked. Click it by its tab or outline.') : null),
       section(null,
         row('Name', text(() => get()?.label, (v, s) => doc.transact('Rename', () => doc.update(n.id, { label: v }), { merge: s }))),
-        stereotypeField([n.id], t.label),
+        stereotypeField([n.id]),
         row(t.techLabel ?? 'Technology', text(() => get()?.data?.tech, (v, s) => editor.setData(n.id, 'tech', v, s), { placeholder: t.techPlaceholder ?? 'e.g. Go, PostgreSQL, Kafka' })),
         row('Description', text(() => get()?.data?.description, (v, s) => editor.setData(n.id, 'description', v, s), { placeholder: 'What does it do?', multiline: true })),
       ),
@@ -353,7 +350,7 @@ export function createInspector(editor, app, root, { icons, palette }) {
       section(null, h('div', { class: 'multi-title' },
         h('strong', {}, `${nodes.length} node${nodes.length === 1 ? '' : 's'}`),
         edges.length ? h('span', {}, ` · ${edges.length} link${edges.length === 1 ? '' : 's'}`) : null)),
-      nodes.length > 1 && section(null, stereotypeField(nodes, 'Type label for all')),
+      nodes.length > 1 && section(null, stereotypeField(nodes)),
       nodes.length > 1 && section('Align', h('div', { class: 'align-grid' },
         alignBtn('alignLeft', 'Align left', () => editor.align('left')),
         alignBtn('alignHC', 'Align centers', () => editor.align('hcenter')),

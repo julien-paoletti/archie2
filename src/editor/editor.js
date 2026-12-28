@@ -884,7 +884,8 @@ export class Editor extends Emitter {
 
   /**
    * Set the type label shown under the name instead of the type ("Frontend" rather than
-   * "Component"). An empty value goes back to the type's own name.
+   * "Component"). Without one, an element shows its type's name; emptied, it shows nothing
+   * (kept as ''). The type's own name gives the default back.
    */
   setStereotype(ids, text, merge) {
     const value = (text ?? '').trim();
@@ -893,11 +894,17 @@ export class Editor extends Emitter {
         const n = this.doc.nodes.get(id);
         if (!n) continue;
         const data = { ...n.data };
-        if (value) data.stereotype = value;
-        else delete data.stereotype;
+        if (value === resolveType(this.schema, n).label) delete data.stereotype;
+        else data.stereotype = value;
         this.doc.update(id, { data });
       }
     }, { merge });
+  }
+
+  /** The type label an element shows: its own, possibly empty, else its type's name. */
+  typeLabel(id) {
+    const n = this.doc.nodes.get(id);
+    return n ? n.data?.stereotype ?? resolveType(this.schema, n).label ?? '' : '';
   }
 
   /** A link's protocol (shown under its label); empty removes it. */

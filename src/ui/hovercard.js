@@ -36,7 +36,7 @@ export function createHoverCard(editor, root, { icons }) {
         h('span', { class: 'chip sm', style: { '--c': color } }, svg(icons[t.icon], { size: 13 })),
         h('div', { class: 'hc-title' },
           h('strong', {}, n.label || t.label),
-          h('span', {}, [d.stereotype || t.label, d.tech].filter(Boolean).join(' · '))),
+          h('span', {}, [d.stereotype ?? t.label, d.tech].filter(Boolean).join(' · '))),
         status ? h('span', { class: 'hc-status', style: { background: status.color } }, status.label) : null),
       d.description ? h('p', { class: 'hc-desc' }, d.description) : null,
       d.owner ? h('div', { class: 'hc-row' }, svg(ui.user, { size: 13 }), h('span', {}, d.owner)) : null,

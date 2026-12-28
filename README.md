@@ -17,7 +17,7 @@ You can also host it from any static server. It has no build step and no runtime
   - <kbd>Tab</kbd> adds the next connected node.
   - Drag a node's port onto empty space to create a linked node, or click a port to add one in that direction.
   - Drag nodes into or out of modules to nest them. Hold <kbd>Ctrl/⌘</kbd> while dragging to drop a copy instead.
-- **Your own vocabulary:** double-click the line under an element's name (or use the inspector) to replace "Component" with "Frontend", "Backend", or anything else. Labels you have already used are suggested.
+- **Your own vocabulary:** double-click the line under an element's name (or use the inspector) to replace "Component" with "Frontend", "Backend", or anything else, or empty it to show no type at all. Labels you have already used are suggested.
 - **Smart canvas:** magnetic grid, alignment guides, equal-spacing snapping, infinite pan and zoom (mouse, trackpad and pinch), minimap, animated zoom to fit.
 - **Automatic layout:** hierarchical and container-aware, animated, and undoable in one step.
 - **Edge routing:** orthogonal, obstacle-avoiding (A\*) routing with rounded corners. Ports are spread and shared corridors are split into lanes. Curved and straight routing are also available.
